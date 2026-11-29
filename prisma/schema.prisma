@@ -1,0 +1,273 @@
+// DRAF DB-1 — menunggu persetujuan pemilik. Belum ada migration (DB-2).
+// Constraint yang tidak bisa diungkapkan Prisma (CHECK, singleton) ditulis di docs/database.md bagian 6
+// dan ditambahkan sebagai SQL manual di berkas migration pada DB-2.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ---------------------------------------------------------------- enum
+
+enum Role {
+  ADMIN
+}
+
+enum ProjectType {
+  webapp
+  dashboard
+  integration
+  personal
+}
+
+enum Tone {
+  crimson
+  cobalt
+  sage
+  coral
+  sand
+  slate
+  mono
+}
+
+enum CardSize {
+  sm
+  lg
+}
+
+enum JourneyKind {
+  Work
+  Certification
+  Education
+}
+
+enum CvProjectSection {
+  JMTO
+  PERSONAL
+  EARLIER
+}
+
+enum CvSkillGroup {
+  BACKEND
+  FRONTEND
+  DATABASE
+  TOOLS
+}
+
+// ---------------------------------------------------------------- auth
+
+model User {
+  id           String   @id @default(uuid()) @db.Uuid
+  email        String   @unique
+  passwordHash String   @map("password_hash")
+  role         Role     @default(ADMIN)
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  refreshTokens RefreshToken[]
+
+  @@map("users")
+}
+
+model RefreshToken {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  tokenHash String    @unique @map("token_hash") // SHA-256 dari token; token asli tidak disimpan
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz(3)
+  revokedAt DateTime? @map("revoked_at") @db.Timestamptz(3)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("refresh_tokens")
+}
+
+// ---------------------------------------------------------------- pengaturan situs (singleton, id = 1)
+
+model SiteSetting {
+  id Int @id @default(1)
+
+  // Identitas situs (SITE.*)
+  brand         String
+  fullName      String   @map("full_name")
+  role          String
+  roles         String[] @default([])
+  location      String
+  email         String
+  heroBio       String   @map("hero_bio")
+  aboutText     String   @map("about_text") // boleh memuat penanda **tebal**
+  portrait      String? // URL upload
+  portraitLight String?  @map("portrait_light")
+
+  // Khusus CV
+  phone       String? // TIDAK PERNAH masuk respons publik
+  cvSummary   String?  @map("cv_summary")
+  cvLocation  String?  @map("cv_location")
+  cvLanguages String[] @default([]) @map("cv_languages")
+
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@map("site_settings")
+}
+
+model SocialLink {
+  id        Int     @id @default(autoincrement())
+  key       String  @unique // "linkedin" | "github" | "email" -> properti id di bentuk SITE.SOCIALS
+  label     String
+  href      String
+  sortOrder Int     @default(0) @map("sort_order")
+  isActive  Boolean @default(true) @map("is_active")
+
+  @@index([isActive, sortOrder])
+  @@map("social_links")
+}
+
+// ---------------------------------------------------------------- konten
+
+model Project {
+  id Int @id @default(autoincrement())
+
+  // Identitas. Kolom ber-tanda (S) wajib terisi bila show_in_site = true (CHECK).
+  title    String // label admin; untuk baris khusus-CV = judul CV
+  slug     String?      @unique // (S)
+  category String? // (S)
+  type     ProjectType? // (S)
+  year     String? // (S) teks bebas, mock memakai "2026"
+  summary  String? // (S)
+  stack    String[]     @default([])
+  tone     Tone         @default(slate)
+  size     CardSize     @default(sm)
+
+  // Detail halaman proyek (mock: projectDetails.js)
+  role       String?
+  overview   String?
+  challenge  String?
+  solution   String?
+  highlights String[] @default([])
+  links      Json     @default("[]") @db.JsonB // [{ label, href }]
+  image      String? // URL upload; null = placeholder ImageFrame
+  gallery    String[] @default([])
+
+  // Status & urutan situs
+  isActive   Boolean @default(true) @map("is_active")
+  isFeatured Boolean @default(false) @map("is_featured")
+  sortOrder  Int     @default(0) @map("sort_order")
+  showInSite Boolean @default(true) @map("show_in_site")
+
+  // CV (Q26, Q46)
+  showInCv      Boolean           @default(false) @map("show_in_cv")
+  cvSection     CvProjectSection? @map("cv_section")
+  cvTitle       String?           @map("cv_title")
+  cvDescription String?           @map("cv_description")
+  cvSortOrder   Int               @default(0) @map("cv_sort_order")
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@index([isActive, showInSite, sortOrder])
+  @@index([isFeatured])
+  @@index([type])
+  @@index([isActive, showInCv, cvSection, cvSortOrder])
+  @@map("projects")
+}
+
+model TechStack {
+  id   Int     @id @default(autoincrement())
+  name String // label admin; untuk baris khusus-CV = nama baris
+  logo String? // kunci TECH_LOGOS; wajib bila show_in_site = true (CHECK)
+
+  isActive   Boolean @default(true) @map("is_active")
+  sortOrder  Int     @default(0) @map("sort_order")
+  showInSite Boolean @default(true) @map("show_in_site")
+
+  // CV (Q22, Q46)
+  showInCv    Boolean       @default(false) @map("show_in_cv")
+  cvGroup     CvSkillGroup? @map("cv_group")
+  cvRowLabel  String?       @map("cv_row_label") // mis. "RDBMS", "Design"
+  cvRowText   String?       @map("cv_row_text") // mis. "PostgreSQL, MySQL / MariaDB"
+  cvSortOrder Int           @default(0) @map("cv_sort_order")
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@index([isActive, showInSite, sortOrder])
+  @@index([isActive, showInCv, cvGroup, cvSortOrder])
+  @@map("tech_stack")
+}
+
+model JourneyEntry {
+  id        Int         @id @default(autoincrement())
+  kind      JourneyKind
+  title     String
+  place     String
+  location  String?
+  // Presisi bulan (Q34): selalu tanggal 1 (CHECK). end_date null = Present.
+  startDate DateTime    @map("start_date") @db.Date
+  endDate   DateTime?   @map("end_date") @db.Date
+  gpa       String? // teks, mis. "3.70"
+  thesis    String?
+
+  isActive  Boolean  @default(true) @map("is_active")
+  sortOrder Int      @default(0) @map("sort_order")
+  showInCv  Boolean  @default(false) @map("show_in_cv")
+  cvDetails String[] @default([]) @map("cv_details") // bullet khusus CV
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@index([isActive, sortOrder])
+  @@index([isActive, showInCv, kind, startDate])
+  @@map("journey")
+}
+
+model Principle {
+  id        Int     @id @default(autoincrement())
+  title     String
+  body      String
+  isActive  Boolean @default(true) @map("is_active")
+  sortOrder Int     @default(0) @map("sort_order")
+
+  @@index([isActive, sortOrder])
+  @@map("principles")
+}
+
+// ---------------------------------------------------------------- blog
+
+model BlogCategory {
+  id        Int      @id @default(autoincrement())
+  name      String   @unique
+  slug      String   @unique
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  posts BlogPost[]
+
+  @@map("blog_categories")
+}
+
+model BlogPost {
+  id             Int       @id @default(autoincrement())
+  slug           String    @unique
+  title          String
+  excerpt        String
+  categoryId     Int       @map("category_id")
+  tone           Tone      @default(slate)
+  coverImage     String?   @map("cover_image")
+  content        Json      @default("[]") @db.JsonB // array blok { type: p|h2|h3|list|code|quote|image, ... }
+  readingMinutes Int       @default(1) @map("reading_minutes")
+  isActive       Boolean   @default(false) @map("is_active")
+  publishedAt    DateTime? @map("published_at") @db.Timestamptz(3)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  category BlogCategory @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+
+  @@index([isActive, publishedAt(sort: Desc)])
+  @@index([categoryId])
+  @@map("blog_posts")
+}
