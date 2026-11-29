@@ -1,6 +1,6 @@
-// DRAF DB-1 — menunggu persetujuan pemilik. Belum ada migration (DB-2).
-// Constraint yang tidak bisa diungkapkan Prisma (CHECK, singleton) ditulis di docs/database.md bagian 6
-// dan ditambahkan sebagai SQL manual di berkas migration pada DB-2.
+// Skema disetujui (Q50) dan sudah dimigrasi (prisma/migrations). Jangan pakai `prisma db push`; selalu `prisma migrate`.
+// Constraint yang tidak bisa diungkapkan Prisma (CHECK, singleton) ada sebagai SQL manual di migration.sql
+// dan dijelaskan di docs/database.md bagian 6.
 
 generator client {
   provider = "prisma-client"

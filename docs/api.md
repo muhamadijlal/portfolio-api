@@ -1,6 +1,6 @@
 # API — kontrak endpoint
 
-Satu-satunya sumber kontrak untuk frontend (`src/services/`). Auth dirinci di `docs/auth.md`, skema data di `docs/database.md`, template CV di `docs/cv-template.md`. Dokumen ini dijaga tidak basi oleh `tests/docs-coverage.test.js`: setiap route Express harus ada di **Indeks endpoint** (tulis persis `METHOD /path` dengan sintaks Express, mis. `:id`).
+Satu-satunya sumber kontrak untuk frontend (`src/services/`). Auth dirinci di `docs/auth.md`, skema data dan kontrak data CV (`CvData`) di `docs/database.md`, template CV di `docs/cv-template.md`. Kondisi: seluruh endpoint di Indeks sudah diimplementasikan (BE-1 sampai BE-10b); panduan menjalankan/deploy menyusul di TW-2. Dokumen ini dijaga tidak basi oleh `tests/docs-coverage.test.js`: setiap route Express harus ada di **Indeks endpoint** (tulis persis `METHOD /path` dengan sintaks Express, mis. `:id`).
 
 ## Daftar isi
 
@@ -181,7 +181,7 @@ Content-Type: application/json
 { "email": "admin@example.com", "password": "<password>" }
 ```
 ```json
-{ "success": true, "data": { "user": { "id": 1, "email": "admin@example.com", "role": "ADMIN" } } }
+{ "success": true, "data": { "user": { "id": "7c9e6679-7425-40de-944b-e07fc1f90ae7", "email": "admin@example.com", "role": "ADMIN" } } }
 ```
 
 ## 4. Endpoint publik

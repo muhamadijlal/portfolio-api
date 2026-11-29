@@ -1,10 +1,27 @@
 # Dokumentasi Skema Database
 
-Status: **DB-1 disetujui pemilik; DB-2 tahap persiapan selesai.** Berkas migration `prisma/migrations/20261129000000_init/migration.sql` sudah dibuat tanpa koneksi DB dan **belum dijalankan ke database mana pun**; menunggu pemilik menyetujui isi SQL. Skema: `prisma/schema.prisma`. Skrip `db:*` hanya boleh ke DB lokal `portfolio_dev` (dijaga `scripts/assert-local-db.js`). `prisma db push` dilarang; selalu `prisma migrate`. Rollback manual (Prisma tidak punya down): `prisma/rollback/20261129000000_init.down.sql`, hanya lokal.
+Status (kondisi akhir, 2026-11-29): **skema disetujui (Q50), migration `20261129000000_init` diterapkan ke `portfolio_dev`, seed non-CV (DB-3a) dan seed CV (DB-3c) dijalankan, data CV disetujui pemilik (PM-2, Q55), paritas data diverifikasi (DB-4, lulus).** Dokumen ini mengikuti implementasi aktual: `prisma/schema.prisma`, `prisma/migrations/20261129000000_init/migration.sql`, `prisma/seed.js`, `prisma/seed-cv.js`, `scripts/verify-parity.js`, dan `src/services/cv.service.js`.
 
-Sumber: `portfolio-v2/docs/plan/admin-backend.md` (rev. 6, keputusan Q1-Q49), `portfolio-v2/src/data/*.js`, `src/constants/site.js`, `src/services/*.js`, dan PDF referensi CV.
+Aturan kerja: skrip `db:*` hanya boleh ke DB lokal `portfolio_dev` (dijaga `scripts/assert-local-db.js`). `prisma db push` dilarang; selalu `prisma migrate`. Rollback manual (Prisma tidak punya down): `prisma/rollback/20261129000000_init.down.sql`, hanya lokal. Produksi (`migrate deploy`) belum ditetapkan; itu bagian TW-2/BE-11.
 
-Isi: 1 Ringkasan - 2 ERD - 3 Pemetaan field ke kolom - 4 Pemetaan ke return service - 5 Enum - 6 Constraint - 7 Index - 8 Alasan desain - 9 Kontrak data CV - 10 Keputusan otomatis - 11 Perlu ditanyakan.
+Sumber rancangan: `portfolio-v2/docs/plan/admin-backend.md` (keputusan Q1-Q55), mock lama `portfolio-v2/src/data/*.js` dan `src/constants/site.js` (disalin ke `seed/data/`), dan PDF referensi CV. Dokumen terkait: `docs/api.md` (kontrak endpoint), `docs/auth.md`, `docs/cv-template.md`.
+
+## Daftar isi
+
+1. [Ringkasan](#1-ringkasan)
+2. [ERD](#2-erd)
+3. [Pemetaan field ke kolom](#3-pemetaan-field-ke-kolom)
+4. [Pemetaan ke bentuk return service](#4-pemetaan-ke-bentuk-return-service)
+5. [Enum](#5-enum)
+6. [Constraint (CHECK)](#6-constraint)
+7. [Index](#7-index)
+8. [Alasan keputusan desain](#8-alasan-keputusan-desain)
+9. [Kontrak data CV (`CvData`)](#9-kontrak-data-cv)
+10. [Keputusan otomatis](#10-keputusan-otomatis-db-1)
+11. [Pertanyaan pemilik (status)](#11-pertanyaan-pemilik-status)
+12. [Seed non-CV (DB-3a)](#12-seed-non-cv-db-3a)
+13. [Seed CV (DB-3c)](#13-seed-cv-db-3c)
+14. [Verifikasi DB-4](#14-verifikasi-db-4)
 
 ## 1. Ringkasan
 
@@ -138,7 +155,26 @@ erDiagram
     }
 ```
 
-Hanya dua relasi. Tabel konten lain berdiri sendiri karena memang tidak saling merujuk (proyek tidak merujuk tech stack: `stack[]` di mock adalah teks bebas, mis. "Laravel 12", "Java (Ant)"). Kolom lengkap ada di `prisma/schema.prisma`; diagram hanya menampilkan kolom kunci.
+Hanya dua relasi berupa foreign key (`users` -> `refresh_tokens`, `blog_categories` -> `blog_posts`). Tabel konten lain berdiri sendiri karena memang tidak saling merujuk (proyek tidak merujuk tech stack: `stack[]` di mock adalah teks bebas, mis. "Laravel 12", "Java (Ant)"). Kolom lengkap ada di `prisma/schema.prisma`; diagram hanya menampilkan kolom kunci (kolom `created_at`/`updated_at`, teks detail proyek, `excerpt`, `tone`, `image`/`gallery` dan sejenisnya tidak digambar). Notasi: `PK` kunci utama, `FK` kunci asing, `UK` unik; `text_arr` = `text[]`.
+
+Hubungan logis (tanpa foreign key) yang dipakai saat membangun CV dan respons publik. `site_settings` dan `social_links` melengkapi header CV; empat tabel konten menyusun bagian-bagian CV:
+
+```mermaid
+flowchart LR
+    SS[site_settings] -->|"fullName, email, cv_location, phone*"| H[header]
+    SS -->|cv_summary| SUM[summary]
+    SS -->|cv_languages| LANG[languages]
+    SL["social_links (key = github)"] --> H
+    J[journey] -->|"kind = Education"| ED[education]
+    J -->|"kind = Work"| EX[experience]
+    J -->|"kind = Certification"| CE[certifications]
+    P["projects (show_in_cv)"] -->|"cv_section = JMTO"| PE[projectExperience]
+    P -->|PERSONAL| PP[personalProjects]
+    P -->|EARLIER| EP[earlierProjects]
+    T["tech_stack (show_in_cv)"] -->|cv_group| SK[skills]
+```
+
+`phone*` hanya masuk varian `full` (bagian 9).
 
 ## 3. Pemetaan field ke kolom
 
@@ -307,7 +343,7 @@ Aturan journey (API mengirim `startDate`, `endDate`; `period`/`isCurrent` disusu
 - Format tanggal `MM/YYYY`. Work dan Certification: `"MM/YYYY — MM/YYYY"` atau `"MM/YYYY — Present"` (em dash U+2014 di situs).
 - **Education: tahun saja (Q47)**, en dash: `"YYYY – YYYY"` (mock memakai em dash; ini pengecualian yang sudah disetujui).
 - Judul situs pendidikan: `gpa` terisi ? `title + " · GPA " + gpa` : `title`. Contoh: "Informatics Engineering" + "3.70" menjadi "Informatics Engineering · GPA 3.70" (sama dengan mock). Entri non-pendidikan memakai `title` apa adanya.
-- `place` situs per `kind` (Q52): **Certification** menampilkan `place · location` ("BPPTIK Kominfo · Bekasi", sama dengan mock; catatan: CV memakai `location` "Bekasi, West Java", jadi situs akan tampil "BPPTIK Kominfo · Bekasi, West Java", sedikit lebih panjang dari mock; lihat pertanyaan 6); **Work** dan **Education** menampilkan `place` saja. Ini logika service, bukan skema; kolom `place` dan `location` sudah cukup. Bila `location` kosong pada sertifikasi, tampil `place` saja.
+- `place` situs per `kind` (Q52): **Certification** menampilkan `place · location` ("BPPTIK Kominfo · Bekasi", sama dengan mock; di DB `location` sertifikasi = "Bekasi", Q54/PM-2, sehingga situs identik dengan mock); **Work** dan **Education** menampilkan `place` saja. Ini logika frontend (endpoint hanya mengirim `place` dan `location` mentah, lihat `docs/api.md` 4.3), bukan skema. Bila `location` kosong pada sertifikasi, tampil `place` saja.
 
 ### Hasil CV
 
@@ -331,26 +367,26 @@ Menambah nilai enum butuh migration; ini sengaja (nilai-nilai ini bagian dari de
 
 Dari Prisma (otomatis): PK; unik `users.email`, `refresh_tokens.token_hash`, `projects.slug`, `social_links.key`, `blog_categories.name`/`slug`, `blog_posts.slug`; FK `refresh_tokens.user_id` CASCADE, `blog_posts.category_id` RESTRICT; NOT NULL dan default seperti di skema.
 
-**CHECK yang ditambahkan sebagai SQL manual di migration DB-2** (bagian bertanda "SQL MANUAL" di akhir `migration.sql`; nama constraint berawalan `chk_<tabel>_`; tabel ini harus selalu sama dengan SQL tersebut):
+**16 CHECK yang ditambahkan sebagai SQL manual di migration `20261129000000_init`** (bagian bertanda "SQL MANUAL" di akhir `migration.sql`; sudah diterapkan dan diverifikasi 16/16 di `portfolio_dev`). Migration baru yang mengubah kolom terkait wajib ikut memperbarui constraint dan tabel ini.
 
-| Tabel | Constraint | Tujuan |
-|---|---|---|
-| `site_settings` | `CHECK (id = 1)` | Singleton: hanya satu baris. |
-| `projects` | `CHECK (NOT show_in_site OR (slug IS NOT NULL AND category IS NOT NULL AND type IS NOT NULL AND year IS NOT NULL AND summary IS NOT NULL))` | Baris situs lengkap; baris khusus-CV boleh ringkas. |
-| `projects` | `CHECK (NOT show_in_cv OR (cv_section IS NOT NULL AND cv_title IS NOT NULL))` | Baris CV punya bagian dan judul (`cv_description` boleh kosong: sebagian butir "Earlier projects" hanya nama). |
-| `projects` | `CHECK (show_in_site OR show_in_cv)` | Baris yang tidak tampil di mana pun tidak boleh ada (hapus saja). |
-| `projects` | `CHECK (jsonb_typeof(links) = 'array')` | |
-| `projects` | `CHECK (slug IS NULL OR slug ~ '^[a-z0-9]+(-[a-z0-9]+)*$')` | Regex slug juga di DB (sabuk pengaman; Zod tetap sumber). |
-| `tech_stack` | `CHECK (NOT show_in_site OR logo IS NOT NULL)` | Q46: `logo` nullable hanya untuk baris khusus-CV. |
-| `tech_stack` | `CHECK (NOT show_in_cv OR (cv_group IS NOT NULL AND cv_row_text IS NOT NULL))` | |
-| `tech_stack` | `CHECK (show_in_site OR show_in_cv)` | Seperti proyek. |
-| `journey` | `CHECK (end_date IS NULL OR end_date >= start_date)` | |
-| `journey` | `CHECK (EXTRACT(DAY FROM start_date) = 1 AND (end_date IS NULL OR EXTRACT(DAY FROM end_date) = 1))` | Presisi bulan (Q34): selalu tanggal 1. |
-| `blog_posts` | `CHECK (NOT is_active OR published_at IS NOT NULL)` | Artikel aktif pasti punya `published_at`. |
-| `blog_posts` | `CHECK (jsonb_typeof(content) = 'array')` | |
-| `blog_posts` | `CHECK (reading_minutes >= 1)` | |
-| `blog_posts` | regex slug seperti proyek | |
-| `blog_categories` | regex slug seperti proyek | |
+| # | Nama constraint | Tabel | Ekspresi | Tujuan |
+|---|---|---|---|---|
+| 1 | `chk_site_settings_singleton` | `site_settings` | `id = 1` | Singleton: hanya satu baris. |
+| 2 | `chk_projects_site_complete` | `projects` | `NOT show_in_site OR (slug, category, type, year, summary semuanya NOT NULL)` | Baris situs lengkap; baris khusus-CV boleh ringkas. |
+| 3 | `chk_projects_cv_complete` | `projects` | `NOT show_in_cv OR (cv_section IS NOT NULL AND cv_title IS NOT NULL)` | Baris CV punya bagian dan judul (`cv_description` boleh kosong: sebagian butir "Earlier projects" hanya nama). |
+| 4 | `chk_projects_visible_somewhere` | `projects` | `show_in_site OR show_in_cv` | Baris yang tidak tampil di mana pun tidak boleh ada (hapus saja). |
+| 5 | `chk_projects_links_array` | `projects` | `jsonb_typeof(links) = 'array'` | |
+| 6 | `chk_projects_slug_format` | `projects` | `slug IS NULL OR slug ~ '^[a-z0-9]+(-[a-z0-9]+)*$'` | Regex slug juga di DB (sabuk pengaman; Zod tetap sumber). |
+| 7 | `chk_tech_stack_site_complete` | `tech_stack` | `NOT show_in_site OR logo IS NOT NULL` | Q46: `logo` nullable hanya untuk baris khusus-CV. |
+| 8 | `chk_tech_stack_cv_complete` | `tech_stack` | `NOT show_in_cv OR (cv_group IS NOT NULL AND cv_row_text IS NOT NULL)` | |
+| 9 | `chk_tech_stack_visible_somewhere` | `tech_stack` | `show_in_site OR show_in_cv` | Seperti proyek. |
+| 10 | `chk_journey_date_order` | `journey` | `end_date IS NULL OR end_date >= start_date` | |
+| 11 | `chk_journey_first_of_month` | `journey` | `EXTRACT(DAY FROM start_date) = 1 AND (end_date IS NULL OR EXTRACT(DAY FROM end_date) = 1)` | Presisi bulan (Q34): selalu tanggal 1. |
+| 12 | `chk_blog_posts_active_has_published_at` | `blog_posts` | `NOT is_active OR published_at IS NOT NULL` | Artikel aktif pasti punya `published_at`. |
+| 13 | `chk_blog_posts_content_array` | `blog_posts` | `jsonb_typeof(content) = 'array'` | |
+| 14 | `chk_blog_posts_reading_minutes` | `blog_posts` | `reading_minutes >= 1` | |
+| 15 | `chk_blog_posts_slug_format` | `blog_posts` | `slug ~ '^[a-z0-9]+(-[a-z0-9]+)*$'` | |
+| 16 | `chk_blog_categories_slug_format` | `blog_categories` | `slug ~ '^[a-z0-9]+(-[a-z0-9]+)*$'` | |
 
 Aturan yang sengaja **tidak** di DB (dijaga Zod/service): isi tiap blok artikel, `logo` termasuk kunci `TECH_LOGOS`, URL gambar hanya dari server sendiri, panjang teks, slug terkunci setelah aktif, `published_at` terisi saat pertama aktif, kategori tak bisa dihapus saat dipakai (sudah dijaga FK RESTRICT; service menerjemahkannya menjadi 409).
 
@@ -392,7 +428,7 @@ Data kecil (puluhan baris): index ini lebih sebagai kebiasaan baik dan syarat DB
 
 ## 9. Kontrak data CV
 
-Status: **DB-0 selesai; Q46 (opsi A), Q47, Q48, Q49 sudah dijawab dan dipetakan ke kolom oleh DB-1** (bagian 4.3, 4.5, 4.7, 6). Nama kolom di bawah sekarang final dan sama dengan `prisma/schema.prisma`.
+Status: **final.** Q46 (opsi A), Q47, Q48, Q49 dipetakan ke kolom; PM-2 (Q55) menyetujui data CV. Kontrak ini diimplementasikan oleh `assembleCvData` di `src/services/cv.service.js` (`buildCvData` membaca DB lewat `cv.repository.js`), dirender oleh `templates/cv/render.js`, dan dilayani `GET /api/cv` (`docs/api.md` bagian 10). Bagian 4 dan seterusnya di bawah adalah catatan pemetaan PDF lama ke kolom; angka periode, lokasi, dan judul di dalamnya sudah disesuaikan ke kondisi akhir (bagian 13).
 
 ### 1. Prinsip
 
@@ -421,37 +457,39 @@ CvData {
   summary: string,               // wajib; paragraf polos tanpa penanda **tebal**
 
   education: [{                  // opsional; section dihilangkan bila kosong
-    period: string,              // "YYYY – YYYY" (tahun saja, Q47)
-    major: string,
-    institution: string,
-    gpa?: string,                // tampil rata kanan pada baris yang sama
-    thesis?: string              // miring, baris di bawahnya
+    period: string,              // "YYYY – YYYY" atau "YYYY – Present" (tahun saja, Q47; en dash)
+    major: string,               // journey.title
+    institution: string,         // journey.place
+    gpa?: string,                // tampil rata kanan pada baris yang sama; kunci tidak ada bila kosong
+    thesis?: string              // judul saja (tanpa awalan); template menambah "Thesis & Journal: "
   }],
 
   experience: [{                 // wajib minimal 1 entri
     title: string,
-    organization: string,
-    location: string,            // tampil setelah " | "
+    organization: string,        // journey.place
+    location: string,            // tampil setelah " | "; "" bila location null
     period: string,              // "MM/YYYY – MM/YYYY" atau "MM/YYYY – Present"
-    bullets: string[]            // 0..n
+    bullets: string[]            // 0..n (cv_details, entri kosong dibuang)
   }],
 
-  projectExperience: [{ title: string, description: string }],   // opsional [Q46]
-  personalProjects:  [{ title: string, description: string }],   // opsional [Q46]
-  earlierProjects?:  { subtitle?: string, items: string[] },     // opsional [Q46]
+  projectExperience: [{ title: string, description: string }],   // cv_section = JMTO; description bisa ""
+  personalProjects:  [{ title: string, description: string }],   // cv_section = PERSONAL
+  earlierProjects?:  { items: string[] },                        // cv_section = EARLIER; kunci tidak ada bila kosong
 
-  certifications: [{             // opsional; bentuk sama dengan experience
+  certifications: [{             // bentuk sama dengan experience
     title, organization, location, period, bullets: string[]
   }],
 
-  skills: [{                     // opsional [Q46]
+  skills: [{                     // grup tanpa baris dibuang
     label: string,               // "Backend" | "Frontend" | "Database" | "Tools"
-    rows: [{ label?: string, text: string }]
+    rows: [{ label?: string, text: string }]   // label hanya bila cv_row_label terisi
   }],
 
-  languages: string[]            // opsional; daftar nama saja, tanpa tingkat kemahiran (Q27)
+  languages: string[]            // daftar nama saja, tanpa tingkat kemahiran (Q27)
 }
 ```
+
+Catatan bentuk aktual (dari `assembleCvData`): `education`, `projectExperience`, `personalProjects`, `certifications`, `skills`, dan `languages` selalu ada sebagai array (bisa kosong; template menghilangkan section kosong). `header.github` hanya dibuat bila URL tautan `github` valid dan berprotokol `https:`. `earlierProjects.items[i]` berbentuk `"<cv_title>: <cv_description>"`, atau `"<cv_title>"` bila deskripsi kosong; `subtitle` tidak pernah diisi (subjudul "Earlier projects (Laravel, MySQL, Bootstrap):" adalah default template). `title` proyek = `cv_title`, jatuh ke `title` bila kosong.
 
 Aturan:
 
@@ -498,11 +536,11 @@ Legenda sumber: `J` = `journey`, `P` = `projects`, `T` = `tech_stack`, `S` = `si
 
 | Baris PDF | Properti | Sumber | Catatan |
 |---|---|---|---|
-| "2018 – 2022" | `period` | J: `start_date`, `end_date` | Q47: tampil **tahun saja** (`YYYY – YYYY`). Kolom tetap tanggal: bulan asli bila diketahui, bila tidak 01/2018 (mulai) dan 12/2022 (selesai); bulan tidak tampil. |
+| "2018 – 2022" | `period` | J: `start_date`, `end_date` | Q47: tampil **tahun saja** (`YYYY – YYYY`). Kolom tetap tanggal: di DB 2018-01-01 dan 2022-12-01 (Q54); bulan tidak tampil. |
 | "Informatic Engineering" | `major` | J: `title` | Q48: satu teks "Informatics Engineering". `title` hanya jurusan; judul situs disusun `title + " · GPA " + gpa`. |
 | "Buana Perjuangan Karawang University" | `institution` | J: `place` | Q48: satu teks "Universitas Buana Perjuangan Karawang" untuk situs dan CV. |
 | "GPA 3.70" | `gpa` | J: `gpa` (Q42) | Disimpan sebagai teks "3.70". |
-| "Thesis & Journal: Nutritional Identification ... Malang Apples)." | `thesis` | J: `thesis` (Q42) | Awalan "Thesis & Journal:" dan titik akhir ikut tersimpan, atau awalan dibuat template. Diputuskan DB-1 (lihat Keputusan otomatis). |
+| "Thesis & Journal: Nutritional Identification ... Malang Apples)." | `thesis` | J: `thesis` (Q42) | Kondisi akhir (PM-2 butir b): DB menyimpan **judul saja** (awalan "Thesis & Journal:" dibuang saat seed; titik akhir dipertahankan); template menambah awalan. |
 
 Tidak ada `cv_details` untuk pendidikan (tidak ada bullet).
 
@@ -576,9 +614,9 @@ Urutan CV (p2, p1, p7+p8, p4, p3, p9+p10+p6, p11 | p5, p12, ...) berbeda dari ur
 
 | Baris PDF | Properti | Sumber J | Catatan |
 |---|---|---|---|
-| "Junior Web Developer Training and Certification" | `title` | `title` | Situs (j3): "Junior Web Developer Certification". Teks berbeda. |
-| "BPPTIK KOMINFO" | `organization` | `place` | Situs: "BPPTIK Kominfo · Bekasi" (organisasi dan kota digabung, kapitalisasi berbeda). |
-| "Bekasi, West Java" | `location` | `location` | Dipecah dari `place` situs. Selisih teks. |
+| "Junior Web Developer Training and Certification" | `title` | `title` | Kondisi akhir (PM-2): judul ini dipakai situs dan CV (mock lama: "... Certification"). |
+| "BPPTIK Kominfo" | `organization` | `place` | PDF lama menulis "BPPTIK KOMINFO"; DB memakai "BPPTIK Kominfo" (PM-2). |
+| "Bekasi" | `location` | `location` | PDF lama "Bekasi, West Java"; DB "Bekasi" agar situs ("BPPTIK Kominfo · Bekasi") identik dengan mock (Q52, Q54, PM-2). |
 | 09/2021 – 10/2021 | `period` | `start_date`, `end_date` | Sama. |
 | 2 bullet | `bullets` | `cv_details` | 1: "User interface implementation, ..." 2: "Soft skills: ...". |
 
@@ -613,7 +651,7 @@ Karena CV mengelompokkan dan menulis hierarki ("PHP (Laravel, ...)"), `skills[].
 |---|---|---|
 | "Indonesian, English" | `languages` = `["Indonesian", "English"]` | S: `cv_languages` (Q27). Template menggabungkan dengan ", ". |
 
-### 5. Daftar selisih (sudah diputuskan: Q46 opsi A, Q47, Q48, Q49; lihat bagian 4)
+### 5. Daftar selisih (catatan historis DB-0; semua sudah diputuskan: Q46 opsi A, Q47, Q48, Q49, PM-2; kondisi akhir ada di bagian 4 dan 13)
 
 **A. Data CV tanpa baris di tabel situs**
 
@@ -633,7 +671,7 @@ Karena CV mengelompokkan dan menulis hierarki ("PHP (Laravel, ...)"), `skills[].
 8. p13 `nodejs-starter-pack` dan p14 `portfolio`.
 9. LinkedIn (social link situs) tidak ada di header CV.
 
-**D. Beda teks situs vs CV untuk entri yang sama** (semua keputusan teks ada pada pemilik)
+**D. Beda teks situs vs CV untuk entri yang sama** (kolom "CV" = isi PDF lama; teks yang dipakai sekarang ditetapkan Q48 dan PM-2, lihat bagian 13)
 
 | Entri | Situs | CV |
 |---|---|---|
@@ -665,20 +703,20 @@ Karena CV mengelompokkan dan menulis hierarki ("PHP (Laravel, ...)"), `skills[].
 | `skills` | Q46 opsi A | Kolom CV di `tech_stack`; baris khusus-CV (4.7). |
 | Filter endpoint publik | Q46 | `show_in_site = true` wajib di semua query publik `projects`/`tech_stack`. |
 | `education[].period` | Q47 | Tahun saja, `YYYY – YYYY`; bulan di kolom tidak tampil. |
-| Teks situs vs CV (tabel D) | Q48 | Satu versi: "Informatics Engineering", "Universitas Buana Perjuangan Karawang", "Karawang, West Java"; judul sertifikasi mengikuti PDF lama. |
+| Teks situs vs CV (tabel D) | Q48, PM-2 | Satu versi: "Informatics Engineering", "Universitas Buana Perjuangan Karawang"; judul sertifikasi mengikuti PDF lama. `cv_location` di DB = "Karawang, Jawa Barat" (sesuai berkas yang disetujui; Q48 menyebut "Karawang, West Java", lihat bagian 11 butir 7). |
 | Data pribadi CV publik | Q49 | Email, kota/provinsi (`cv_location`), GitHub seperti PDF lama; telepon hanya varian admin. |
 
-Seluruh bagian kontrak sekarang stabil.
+Seluruh bagian kontrak stabil dan diimplementasikan.
 
 ### 7. Keputusan otomatis (DB-0)
 
-Sudah disalin ke `portfolio-v2/docs/plan/` bagian 9. Ringkas: kontrak = objek `CvData` bebas penyimpanan; `header.phone` tidak ada sebagai kunci pada varian publik; BE-9 memformat tanggal (en dash); section kosong dihilangkan; judul section teks tetap di template; section CV ditentukan dari `kind`; `place` = organisasi, `location` = kota/negara; `gpa` teks; LinkedIn tidak masuk header CV; skill = teks per baris.
+Sudah disalin ke `portfolio-v2/docs/plan/` bagian 9. Ringkas (yang sudah diganti diberi tanda): kontrak = objek `CvData` bebas penyimpanan; `header.phone` tidak ada sebagai kunci pada varian publik; BE-9 memformat tanggal (en dash); section kosong dihilangkan; judul section teks tetap di template; section CV ditentukan dari `kind`; `place` = organisasi, `location` = kota/negara; `gpa` teks; LinkedIn tidak masuk header CV; skill = teks per baris. Diganti: "bentuk objek tidak bergantung penyimpanan, kolom sumber bergantung Q46" (Q46 sudah opsi A, bagian 4.5/4.7); "awalan thesis ikut tersimpan atau dibuat template" (diganti PM-2 butir b: judul saja, template menambah awalan).
 
 Keputusan DB-1: bagian 10 di bawah.
 
 ## 10. Keputusan otomatis (DB-1)
 
-Untuk disalin ke bagian "Keputusan otomatis" di `portfolio-v2/docs/plan/`.
+Sudah dicatat di bagian "Keputusan otomatis" `portfolio-v2/docs/plan/`. Penomoran asli dipertahankan; butir yang sudah diganti diberi tanda **[diganti]**.
 
 1. Sepuluh tabel; `site_settings` singleton (`CHECK id = 1`); `about_text` dan `hero_bio` kolom di `site_settings`, bukan tabel sendiri.
 2. Detail proyek (B) digabung ke `projects`, bukan tabel `project_details`.
@@ -692,28 +730,33 @@ Untuk disalin ke bagian "Keputusan otomatis" di `portfolio-v2/docs/plan/`.
 10. `Tone` satu enum dipakai proyek dan blog; blog dibatasi ke 6 nilai oleh Zod.
 11. Kolom gambar `projects.image`, `projects.gallery[]`, `blog_posts.cover_image`, `site_settings.portrait*` menyimpan URL upload; tidak ada tabel media.
 12. `readingMinutes` default 1; `published_at` tidak pernah dikosongkan setelah terisi.
-13. Slug proyek dan blog terkunci hanya selama `is_active = true` (Q35 dijawab pemilik); tanpa kolom penanda "pernah aktif". Dijaga service, bukan DB.
+13. Slug proyek dan blog terkunci hanya selama `is_active = true` (Q35 dijawab pemilik); tanpa kolom penanda "pernah aktif". Dijaga service (`docs/api.md` bagian 5), bukan DB.
 14. Subjudul "Earlier projects (Laravel, MySQL, Bootstrap):" = teks tetap di template.
 15. Label tipe proyek dan opsi "All" = konstanta service, bukan data.
 16. CHECK dan singleton ditulis sebagai SQL manual di migration DB-2 (Prisma tidak mendukung); `prisma validate` dijalankan dengan URL placeholder tanpa koneksi.
+17. Tanpa tabel audit, jadwal terbit, pesan kontak (BE-12 Could), atau media.
 
-### Keputusan otomatis (DB-2, persiapan)
+### Keputusan otomatis (DB-2)
+
+Migration sudah diterapkan ke `portfolio_dev` (`db:migrate`, `db:status` = up to date).
 
 18. Migration awal dibuat dengan `prisma migrate diff --from-empty --to-schema` (tanpa DB), folder `20261129000000_init`, plus `migration_lock.toml` (postgresql); CHECK dan singleton ditambahkan di akhir berkas yang sama dengan komentar penanda.
 19. Prisma tidak punya migration down; rollback = `prisma/rollback/20261129000000_init.down.sql` (DROP semua tabel dan enum), dijalankan manual dan hanya di lokal.
 20. Skrip npm `db:migrate` (`migrate dev`), `db:status`, `db:reset` dibungkus `scripts/assert-local-db.js` yang menolak bila host bukan localhost atau nama db bukan `portfolio_dev`. Tidak ada skrip `db push` dan tidak ada `migrate deploy` (produksi ditentukan nanti, dengan persetujuan).
 21. `.env.example` memakai nama db `portfolio_dev`.
 22. Kolom array (`text[]`) dibuat Prisma nullable dengan default array kosong; dibiarkan, service selalu mengisi.
-17. Tanpa tabel audit, jadwal terbit, pesan kontak (BE-12 Could), atau media.
 
-## 11. Perlu ditanyakan ke pemilik
+Catatan: Prisma 7 memakai `generator client { provider = "prisma-client" }` dengan output `generated/prisma` (di-gitignore; dibuat oleh `npm run prisma:generate`).
 
-1. **Persetujuan ERD dan skema** (gerbang DB-1 sebelum DB-2).
+## 11. Pertanyaan pemilik (status)
+
+1. ~~Persetujuan ERD dan skema~~ **Dijawab (Q50):** disetujui 2026-11-29.
 2. ~~Tempat sertifikasi di situs~~ **Dijawab (Q52):** sertifikasi menampilkan `place · location`.
-3. **Bulan pendidikan.** Q47 mengizinkan 01/2018 dan 12/2022 bila bulan asli tidak diketahui; konfirmasi bila ingin bulan asli (tidak tampil, hanya tersimpan).
+3. **Terbuka (default Q54 dipakai):** bulan pendidikan 01/2018 dan 12/2022 (tidak tampil, hanya tersimpan); koreksi bila ingin bulan asli.
 4. ~~Q35~~ **Dijawab:** slug terkunci hanya selama aktif.
 5. **Tampilan email di `social_links`**: dibiarkan sebagai `mailto:` (bentuk lama). Tidak ada perubahan data pribadi yang tampil.
-6. **Teks lokasi sertifikasi.** Satu kolom `location` dipakai situs dan CV. Pilihan: (a) "Bekasi, West Java" (situs jadi "BPPTIK Kominfo · Bekasi, West Java"), atau (b) "Bekasi" (situs sama dengan mock, CV kehilangan "West Java"). Usulan: (a).
+6. ~~Teks lokasi sertifikasi~~ **Dijawab (Q54, PM-2):** "Bekasi".
+7. **Terbuka, minta konfirmasi:** `cv_location`. Q48 menyebut "Karawang, West Java", sedangkan berkas CV yang disetujui dan DB berisi "Karawang, Jawa Barat" (sama dengan PDF lama). Pilih satu bahasa; mengubahnya = edit lewat admin (pengaturan CV), bukan migration.
 
 ## 12. Seed non-CV (DB-3a)
 
@@ -760,7 +803,7 @@ Perintah: `npm run db:seed:cv` (dibungkus `scripts/assert-local-db.js`; hanya lo
 1. Satu transaksi Prisma: CHECK yang gagal membatalkan seluruh seed (tidak ada data setengah jadi).
 2. Proyek `show_in_cv=false` hanya mematikan flag; kolom CV lain dibiarkan.
 3. `cv_description` kosong disimpan null; baris khusus-CV `is_active=true`, `sort_order=0` (urutan situs tak relevan).
-4. Berkas ditandai dengan `_meta.status`, `approved_at`, `approved_adjustments`; `seed/validate-cv-data.js` masih mensyaratkan status berawalan "DRAF" (perlu disesuaikan oleh pemilik tugas itu).
+4. Berkas ditandai dengan `_meta.status`, `approved_at`, `approved_adjustments`; `seed/validate-cv-data.js` menerima status berawalan "DRAF" atau "DISETUJUI" (tanpa DB, dipakai sebelum seed).
 
 ## 14. Verifikasi DB-4
 
