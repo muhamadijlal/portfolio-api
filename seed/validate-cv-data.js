@@ -16,7 +16,7 @@ const err = (m) => errors.push(m);
 const str = (v) => typeof v === "string" && v.trim().length > 0;
 const monthDate = (v) => typeof v === "string" && /^\d{4}-\d{2}-01$/.test(v) && !Number.isNaN(Date.parse(v));
 
-if (!String(data._meta?.status).startsWith("DRAF")) err("_meta.status harus berawalan DRAF");
+if (!/^(DRAF|DISETUJUI)/.test(String(data._meta?.status))) err("_meta.status harus berawalan DRAF atau DISETUJUI");
 
 // site_settings
 const s = data.site_settings ?? {};

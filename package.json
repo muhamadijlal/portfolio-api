@@ -14,6 +14,8 @@
     "db:status": "node --env-file-if-exists=.env scripts/assert-local-db.js && prisma migrate status",
     "db:reset": "node --env-file-if-exists=.env scripts/assert-local-db.js && prisma migrate reset",
     "db:seed": "node --env-file-if-exists=.env scripts/assert-local-db.js && node --env-file-if-exists=.env prisma/seed.js",
+    "db:seed:cv": "node --env-file-if-exists=.env scripts/assert-local-db.js && node --env-file-if-exists=.env prisma/seed-cv.js",
+    "verify:parity": "node --env-file-if-exists=.env scripts/assert-local-db.js && node --env-file-if-exists=.env scripts/verify-parity.js",
     "admin:reset-password": "node --env-file-if-exists=.env scripts/reset-admin-password.js",
     "test": "node --env-file-if-exists=.env --test"
   },

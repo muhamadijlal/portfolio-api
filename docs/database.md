@@ -741,3 +741,61 @@ Perintah: `npm run db:seed` (dibungkus `scripts/assert-local-db.js`; hanya local
 4. URL upload disimpan relatif `/uploads/<uuid>.webp`; BE menentukan basis URL saat serialisasi.
 5. `.env` lokal diisi `admin@localhost.test` dan password acak; hanya ada di `.env` (di-gitignore).
 6. `show_in_cv` proyek false sampai DB-3c karena CHECK (lihat atas).
+
+## 13. Seed CV (DB-3c)
+
+Perintah: `npm run db:seed:cv` (dibungkus `scripts/assert-local-db.js`; hanya localhost/`portfolio_dev`). Berkas: `prisma/seed-cv.js`, sumber `seed/cv-data.json` (di-gitignore karena memuat telepon; tidak pernah di-commit atau dicetak). Seed menolak berjalan bila `_meta.status` belum berawalan `DISETUJUI` (gerbang PM-2). Status berkas: **DISETUJUI (PM-2, Q55), 2026-11-29**.
+
+**Hasil (portfolio_dev):** `site_settings` 1 baris (phone, `cv_summary`, `cv_location`, `cv_languages` [2]); `journey` 5 baris diperbarui (`cv_details` 16 butir total: 6/5/2/3/0, `location`, `gpa`, `thesis`, `show_in_cv`); `projects` 14 baris situs diperbarui (7 `show_in_cv=true`: p1, p2, p3, p4, p5, p11, p12; 7 lainnya false) + 9 baris khusus-CV dibuat (`show_in_site=false`, `slug` null) = 16 butir CV (JMTO 7, PERSONAL 4, EARLIER 5); `tech_stack` 7 baris khusus-CV dibuat (BACKEND 1, FRONTEND 1, DATABASE 4, TOOLS 1; `logo` null), 15 baris situs tetap `show_in_cv=false`. Tidak ada tabel baru. Total sekarang: 23 `projects`, 22 `tech_stack`.
+
+**Idempotensi:** semuanya dalam satu transaksi. Baris DB-3a di-UPDATE (journey dicari lewat `kind + start_date`, proyek lewat `slug`); baris khusus-CV dicari lewat kunci alami (`show_in_site=false` + `title` / `name`) lalu di-update, atau dibuat bila belum ada. Dijalankan dua kali: kedua kali tanpa baris ganda (run 1: 9+7 dibuat; run 2: 0 dibuat). Seed ini menimpa kolom CV sesuai berkas; edit admin atas kolom CV hilang bila seed dijalankan ulang.
+
+**Penyesuaian persetujuan PM-2 (berkas tidak diubah isinya selain `_meta`):**
+- Lokasi sertifikasi di DB tetap "Bekasi" (seed DB-3a); nilai "Bekasi, West Java" di berkas tidak dipakai. `place` tetap "BPPTIK Kominfo".
+- `thesis` disimpan judul saja (awalan "Thesis & Journal:" dibuang; titik akhir dipertahankan); template menambah awalan.
+- Judul sertifikasi (situs dan CV) = "Junior Web Developer Training and Certification" (di DB `journey.title`).
+- Pendidikan: `title` "Informatics Engineering", `location` null. `location` lain: "Indonesia" (JMTO, Galuh Citarum), "Karawang, West Java" (UBP).
+
+**Keputusan otomatis (DB-3c):**
+1. Satu transaksi Prisma: CHECK yang gagal membatalkan seluruh seed (tidak ada data setengah jadi).
+2. Proyek `show_in_cv=false` hanya mematikan flag; kolom CV lain dibiarkan.
+3. `cv_description` kosong disimpan null; baris khusus-CV `is_active=true`, `sort_order=0` (urutan situs tak relevan).
+4. Berkas ditandai dengan `_meta.status`, `approved_at`, `approved_adjustments`; `seed/validate-cv-data.js` masih mensyaratkan status berawalan "DRAF" (perlu disesuaikan oleh pemilik tugas itu).
+
+## 14. Verifikasi DB-4
+
+Perintah: `npm run verify:parity` (`scripts/verify-parity.js`; hanya baca, hanya `portfolio_dev`). Bagian 1 membandingkan keluaran service publik BE-3 (`project.service`, `blog.service`, `content.service`, repo asli ke DB) dengan mock `portfolio-v2/src/data/*` dan `constants/site.js`. Bagian 2 membandingkan kolom CV di DB dengan `seed/cv-data.json` yang disetujui. Urutan kunci objek diabaikan (JSONB). Skrip keluar dengan kode 1 bila ada selisih yang tidak terdaftar. Telepon tidak dicetak: hanya "cocok berkas" (boolean) dan pemeriksaan kebocoran (telepon dan kolom CV tidak ada di respons publik).
+
+**Hasil (2026-11-29): LULUS, 459 pemeriksaan, 0 selisih tak terduga.**
+
+Sama persis dengan mock: `projectTypes`; 13 proyek aktif (semua field daftar, urutan, filter featured); detail 13 proyek (role, overview, challenge, solution, highlights, links); `about`; tech stack 15 (nama, logo, urutan); principles 4; SITE (BRAND, FULL_NAME, ROLE, ROLES, LOCATION, EMAIL, SOCIALS) dan teks hero; judul, excerpt, kategori, tone, readingMinutes, dan 37 blok konten 4 tulisan blog (di tabel).
+
+**Selisih diketahui/disengaja (situs vs mock):**
+
+| Entitas | Selisih | Sebab |
+|---|---|---|
+| projects/blog/journey | `id` = id DB sebagai string ("1"), bukan "p1"/"b1"/"j1" | Keputusan BE-3 |
+| projects | `travoypark` (p7) tidak ada di `/api/projects`; detailnya 404 | Draf: tahun "TODO cek", `is_active=false` |
+| blog | `/api/blog` = `[]`; 4 tulisan `is_active=false`, `published_at` null | Mock `publishedAt "[date]"`, judul TODO; draf sampai pemilik mengisi |
+| projects/projectDetails/blog | Properti tambahan `image`, `gallery`, `coverImage` | Q gambar (null/placeholder) |
+| journey j3 | Judul "Junior Web Developer Training and Certification" (mock "... Certification") | Keputusan pemilik PM-2 (c) |
+| journey j5 | Periode "2018 – 2022" (en dash; mock "2018 — 2022") | Q47 |
+| site | `PORTRAIT`/`PORTRAIT_LIGHT` = `/uploads/<uuid>.webp` | Migrasi gambar |
+| site | `CV_URL`, `MARQUEE` tidak ada di API | CV lewat endpoint; marquee tetap di kode |
+
+Kategori blog: ketiganya ada di tabel; `/api/blog/categories` kosong sampai ada tulisan aktif (sengaja, agar kategori draf tidak bocor).
+
+**CV vs `cv-data.json` yang disetujui: sama.**
+
+| Bagian | Berkas | DB |
+|---|---|---|
+| journey `show_in_cv` | 5 entri, 16 bullet | 5 entri, 16 bullet (isi sama) |
+| butir proyek CV | 16 (JMTO 7, PERSONAL 4, EARLIER 5) | 16 (sama per bagian; judul, deskripsi, urutan sama) |
+| baris skill CV | 7 (BACKEND 1, FRONTEND 1, DATABASE 4, TOOLS 1) | 7 (sama; `logo` null, `show_in_site=false`) |
+| `site_settings` | summary, location, languages [2], phone | sama (phone dicocokkan, tidak dicetak) |
+| baris situs `show_in_cv=false` | 15 tech stack | 15 |
+| CHECK `chk_*` | 16 | 16 tervalidasi |
+
+Selisih CV yang disengaja (penyesuaian PM-2): lokasi sertifikasi "Bekasi" (berkas "Bekasi, West Java"); `place` "BPPTIK Kominfo" (berkas "BPPTIK KOMINFO"); `thesis` tanpa awalan "Thesis & Journal:".
+
+Syarat penghapusan `src/data/*` dari sisi data (DB-4) terpenuhi; draf blog dan p7 tetap menunggu isi dari pemilik, bukan bagian parity.
