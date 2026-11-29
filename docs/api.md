@@ -336,14 +336,30 @@ Contoh: `POST /api/admin/blog-posts`
 
 | `type` | Field | Aturan (batas di `meta.limits.blog`) |
 |---|---|---|
-| `p` | `text` | trim, 1-4000, boleh `` `kode inline` `` |
+| `p` | `text`, `marks?` | 1-4000; tanpa `marks` = bentuk lama (trim; frontend masih mem-parse `` `kode inline` ``); lihat Marks inline |
 | `h2`, `h3` | `text` | trim, satu baris, 1-150 |
-| `list` | `items[]` | 1-30 item, tiap item trim satu baris 1-500 |
+| `list` | `items[]` | 1-30 item; tiap item **string** (bentuk lama, trim, satu baris 1-500) ATAU objek `{ text, marks? }` (text satu baris 1-500); boleh campuran |
 | `code` | `lang`, `code` | `lang` dari allowlist `meta.codeLanguages`: `text, bash, js, jsx, json, http, nginx, sql, yaml, html, css`; `code` 1-10000 karakter, **teks apa adanya** (tidak di-trim, tidak di-sanitasi, tidak pernah diproses sebagai HTML) |
-| `quote` | `text` | trim, 1-1000 |
+| `quote` | `text`, `marks?` | 1-1000; aturan `marks` sama dengan `p` |
 | `image` | `src`, `alt`, `caption?` | `src` hanya `/uploads/<uuid>.webp`; `alt` wajib 1-200 (A17); `caption` opsional <= 200 (kosong dibuang) |
 
-Maks 100 blok per artikel dan total isi <= 80.000 karakter JSON (di bawah `BODY_LIMIT`). Blok mock (`seed/data/blogContent.js`) lolos tanpa transform (dites).
+Maks 100 blok per artikel dan total isi <= 80.000 karakter JSON (termasuk `marks`; di bawah `BODY_LIMIT` 100kb). `h2`, `h3`, `code`, `image` tidak punya `marks` (field `marks` di sana -> 422 "Field tidak dikenal"). Blok mock (`seed/data/blogContent.js`) lolos tanpa transform (dites).
+
+**Marks inline** (format di dalam teks; tanpa migrasi, `content` tetap array blok JSONB). Berlaku untuk `p`, `quote`, dan item objek `list`:
+
+```json
+{ "type": "p", "text": "Halo dunia tebal", "marks": [
+  { "type": "bold", "from": 11, "to": 16 },
+  { "type": "link", "from": 0, "to": 4, "href": "https://example.com" } ] }
+{ "type": "list", "items": ["item lama", { "text": "item baru", "marks": [{ "type": "italic", "from": 0, "to": 4 }] }] }
+```
+
+- `marks[j]` = `{ type: 'bold'|'italic'|'code'|'link', from, to, href? }`, strict. `from`/`to` = **offset UTF-16** (indeks string JavaScript, `text.slice(from, to)`), bilangan bulat, `0 <= from < to <= text.length`; offset tidak boleh memotong pasangan surrogate (emoji). Maks `meta.limits.blog.marksMax` (100) marks per blok/item.
+- `href` WAJIB untuk `link`, DILARANG untuk tipe lain. Hanya `https://` (ditolak: `javascript:`, `data:`, `http:`, `//host`, `mailto:`, skema lain, relatif), tanpa spasi/karakter kontrol/NUL, maks `meta.limits.blog.linkHref` (2048), harus URL valid dengan host, tanpa kredensial `user:pass@`.
+- Dua mark `link` tidak boleh tumpang tindih (bersebelahan `to == from` boleh); tipe lain boleh tumpang tindih. Error 422 berjalur `content.<i>.marks.<j>.<field>` dan `content.<i>.items.<k>.marks.<j>.<field>` (mis. `content.2.marks.0.to`).
+- **Kompatibilitas.** Blok/item **tanpa kunci `marks`** = bentuk lama: server men-trim `text` dan frontend masih mem-parse backtick `kode`. Blok/item **dengan `marks`** (boleh `[]`) = teks polos, tanpa parsing backtick. Item list string = bentuk lama; item objek tanpa `marks` diperlakukan sama seperti bentuk lama.
+- Karena offset bergantung pada teks persis, `text` pada blok/item bermarks **tidak di-trim oleh server** dan harus sudah tanpa spasi/newline di tepi (422 `...text` bila tidak). Klien yang men-trim wajib menggeser offset.
+- Marks disimpan dan dikembalikan apa adanya (admin GET/POST/PUT/PATCH dan `GET /api/blog/:slug`). `readingMinutes` hanya menghitung `text` (marks tidak menambah kata; item list objek dari `.text`).
 
 ### 6.7 Tautan sosial `/api/admin/social-links`
 

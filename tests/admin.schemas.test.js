@@ -219,6 +219,101 @@ describe('blok artikel (BE-4b)', () => {
     const big = Array(30).fill({ type: 'code', lang: 'text', code: 'x'.repeat(LIMITS.blog.codeBlock) });
     invalid(contentSchema, big, '_', /terlalu besar/);
   });
+  describe('marks inline', () => {
+    const T = 'Halo dunia indah';
+    const p = (marks, text = T) => [{ type: 'p', text, marks }];
+    const m = (type, from, to, extra = {}) => ({ type, from, to, ...extra });
+    const okMarks = (marks, text) => assert.deepEqual(valid(contentSchema, p(marks, text)), p(marks, text));
+
+    test('valid per tipe mark, round-trip persis; marks [] dan tipe lain boleh tumpang tindih', () => {
+      okMarks([m('bold', 0, 4)]);
+      okMarks([m('italic', 5, 10)]);
+      okMarks([m('code', 0, 16)]);
+      okMarks([m('link', 0, 4, { href: 'https://example.com/path?q=1#h' })]);
+      okMarks([m('bold', 0, 10), m('italic', 5, 16), m('code', 2, 6), m('link', 0, 4, { href: 'https://a.test' })]);
+      okMarks([]);
+      okMarks([m('link', 0, 4, { href: 'https://a.test' }), m('link', 4, 10, { href: 'https://b.test' })]); // bersebelahan
+      const q = valid(contentSchema, [{ type: 'quote', text: 'kutip', marks: [m('bold', 0, 5)] }]);
+      assert.deepEqual(q[0].marks, [m('bold', 0, 5)]);
+    });
+    test('bentuk lama tetap lolos: tanpa kunci marks, text di-trim; list string', () => {
+      assert.deepEqual(valid(contentSchema, [{ type: 'p', text: '  a `b`  ' }]), [{ type: 'p', text: 'a `b`' }]);
+      assert.deepEqual(valid(contentSchema, [{ type: 'list', items: [' a ', 'b'] }]), [{ type: 'list', items: ['a', 'b'] }]);
+      assert.deepEqual(valid(contentSchema, [{ type: 'list', items: [{ text: ' a ' }] }]), [{ type: 'list', items: [{ text: 'a' }] }]);
+    });
+    test('list campuran string + objek, round-trip', () => {
+      const l = [{ type: 'list', items: ['a', { text: 'b c', marks: [m('bold', 2, 3)] }, { text: 'd', marks: [] }] }];
+      assert.deepEqual(valid(contentSchema, l), l);
+    });
+    test('from/to di luar rentang, to <= from, bukan bilangan bulat', () => {
+      invalid(contentSchema, p([m('bold', 0, T.length + 1)]), '0.marks.0.to', /melebihi/);
+      invalid(contentSchema, p([m('bold', 5, 5)]), '0.marks.0.to', /lebih besar/);
+      invalid(contentSchema, p([m('bold', 6, 2)]), '0.marks.0.to');
+      invalid(contentSchema, p([m('bold', -1, 2)]), '0.marks.0.from');
+      invalid(contentSchema, p([m('bold', 0.5, 2)]), '0.marks.0.from', /bulat/);
+      invalid(contentSchema, p([m('bold', 0, '5')]), '0.marks.0.to');
+      invalid(contentSchema, p([m('bold', 0, 3)], ' Halo'), '0.text', /spasi/);
+      invalid(contentSchema, [{ type: 'list', items: [{ text: 'ab', marks: [m('bold', 0, 3)] }] }], '0.items.0.marks.0.to', /melebihi/);
+    });
+    test('offset tidak boleh memotong pasangan surrogate; offset UTF-16', () => {
+      okMarks([m('bold', 0, 2)], '😀x'); // satu emoji = 2 unit
+      invalid(contentSchema, p([m('bold', 0, 1)], '😀x'), '0.marks.0.to', /surrogate/);
+      invalid(contentSchema, p([m('bold', 1, 3)], '😀x'), '0.marks.0.from', /surrogate/);
+    });
+    test('tipe mark tak dikenal, field asing, href di non-link', () => {
+      invalid(contentSchema, p([m('underline', 0, 3)]), '0.marks.0.type');
+      invalid(contentSchema, p([m('bold', 0, 3, { color: 'red' })]), '0.marks.0.color', /tidak dikenal/);
+      invalid(contentSchema, p([m('bold', 0, 3, { href: 'https://a.test' })]), '0.marks.0.href', /hanya boleh untuk mark link/);
+      invalid(contentSchema, p([m('code', 0, 3, { href: 'https://a.test' })]), '0.marks.0.href');
+      invalid(contentSchema, p('bold'), '0.marks');
+      invalid(contentSchema, [{ type: 'list', items: [{ text: 'a', html: '<b>' }] }], '0.items.0.html', /tidak dikenal/);
+      invalid(contentSchema, [{ type: 'list', items: [{ marks: [] }] }], '0.items.0.text');
+      invalid(contentSchema, [{ type: 'list', items: [7] }], '0.items.0');
+    });
+    test('href link: wajib, hanya https valid', () => {
+      invalid(contentSchema, p([m('link', 0, 4)]), '0.marks.0.href', /Wajib/);
+      const bad = [
+        'javascript:alert(1)', 'JaVaScRiPt:alert(1)', 'data:text/html,<b>', 'http://a.test', '//a.test', 'mailto:a@b.test',
+        'ftp://a.test', 'vbscript:x', 'file:///etc/passwd', 'https:/a.test', 'https://', 'https:// a.test', 'https://a.test/ x',
+        'https://a.test/\nx', 'https://a.test/\u0000', 'https://user:pass@a.test', 'https://user@a.test', ' https://a.test',
+        'https://a.test ', 'a.test', '/relatif', '#hash', '', 'https:\\\\a.test', `https://a.test/${'x'.repeat(2048)}`,
+      ];
+      for (const href of bad) invalid(contentSchema, p([m('link', 0, 4, { href })]), '0.marks.0.href');
+      invalid(contentSchema, p([m('link', 0, 4, { href: 123 })]), '0.marks.0.href');
+    });
+    test('dua link tidak boleh tumpang tindih', () => {
+      const h = { href: 'https://a.test' };
+      invalid(contentSchema, p([m('link', 0, 6, h), m('link', 5, 10, h)]), '0.marks.1.from', /tumpang tindih/);
+      invalid(contentSchema, p([m('link', 5, 10, h), m('link', 0, 6, h)]), '0.marks.0.from', /tumpang tindih/);
+      invalid(contentSchema, p([m('link', 0, 10, h), m('link', 2, 4, h)]), '0.marks.1.from');
+      invalid(contentSchema, [{ type: 'list', items: [{ text: 'abcdef', marks: [m('link', 0, 4, h), m('link', 3, 5, h)] }] }], '0.items.0.marks.1.from');
+    });
+    test(`maks ${LIMITS.blog.marksMax} marks per blok/item`, () => {
+      const many = (n) => Array.from({ length: n }, () => m('bold', 0, 1));
+      okMarks(many(LIMITS.blog.marksMax));
+      invalid(contentSchema, p(many(LIMITS.blog.marksMax + 1)), '0.marks', /Maksimal/);
+      invalid(contentSchema, [{ type: 'list', items: [{ text: 'a', marks: many(LIMITS.blog.marksMax + 1) }] }], '0.items.0.marks');
+    });
+    test('tipe blok tanpa dukungan marks menolaknya (tak dikenal)', () => {
+      invalid(contentSchema, [{ type: 'h2', text: 'a', marks: [] }], '0.marks', /tidak dikenal/);
+      invalid(contentSchema, [{ type: 'h3', text: 'a', marks: [] }], '0.marks', /tidak dikenal/);
+      invalid(contentSchema, [{ type: 'code', lang: 'js', code: 'x', marks: [] }], '0.marks', /tidak dikenal/);
+      invalid(contentSchema, [{ type: 'image', src: IMG, alt: 'x', marks: [] }], '0.marks', /tidak dikenal/);
+      invalid(contentSchema, [{ type: 'list', items: ['a'], marks: [] }], '0.marks', /tidak dikenal/);
+    });
+    test('ukuran total termasuk marks tetap dibatasi', () => {
+      const big = Array(40).fill({ type: 'p', text: 'abcd', marks: Array(100).fill(m('code', 0, 4)) });
+      assert.ok(JSON.stringify(big).length > LIMITS.blog.maxContentChars);
+      invalid(contentSchema, big, '_', /terlalu besar/);
+    });
+    test('reading minutes: marks tidak menambah kata; item objek dihitung dari text', () => {
+      const w = (n) => Array(n).fill('kata').join(' ');
+      assert.equal(computeReadingMinutes([{ type: 'p', text: w(200), marks: [m('bold', 0, 4)] }]), 1);
+      assert.equal(computeReadingMinutes([{ type: 'p', text: w(201), marks: [m('bold', 0, 4)] }]), 2);
+      assert.equal(computeReadingMinutes([{ type: 'list', items: [w(100), { text: w(101), marks: [m('bold', 0, 4)] }] }]), 2);
+      assert.equal(computeReadingMinutes([{ type: 'list', items: [w(100), { text: w(100), marks: [] }] }]), 1);
+    });
+  });
   test('konten mock lolos validasi TANPA transform', () => {
     for (const [slug, blocks] of Object.entries(blogContent)) {
       const out = valid(contentSchema, blocks);

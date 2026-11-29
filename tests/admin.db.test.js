@@ -389,6 +389,31 @@ describe('artikel blog', { skip }, () => {
     expect422(await call(`${A}/blog-posts?foo=1`), 'foo');
   });
 
+  test('marks inline: round-trip PUT/PATCH/GET admin dan publik apa adanya; 422 berjalur', async () => {
+    const marked = [
+      { type: 'p', text: 'Halo dunia tebal', marks: [{ type: 'bold', from: 11, to: 16 }, { type: 'link', from: 0, to: 4, href: 'https://example.com/a?b=1' }] },
+      { type: 'quote', text: 'polos `bukan kode`', marks: [] },
+      { type: 'list', items: ['lama', { text: 'baru miring', marks: [{ type: 'italic', from: 5, to: 11 }] }] },
+    ];
+    const c = track('blogPost', await call(`${A}/blog-posts`, { method: 'POST', body: body({ slug: `mk-${tag}`, content: marked }) }));
+    assert.equal(c.status, 201, JSON.stringify(c.json));
+    const id = c.json.data.id;
+    assert.deepEqual(c.json.data.content, marked);
+    assert.deepEqual((await call(`${A}/blog-posts/${id}`)).json.data.content, marked);
+    const put = await call(`${A}/blog-posts/${id}`, { method: 'PUT', body: body({ slug: `mk-${tag}`, content: marked }) });
+    assert.deepEqual(put.json.data.content, marked);
+    const act = await call(`${A}/blog-posts/${id}`, { method: 'PATCH', body: { isActive: true } });
+    assert.equal(act.status, 200, JSON.stringify(act.json));
+    assert.deepEqual(act.json.data.content, marked);
+    assert.deepEqual((await call(`/api/blog/mk-${tag}`)).json.data.post.content, marked);
+    // 422 berjalur
+    const bad = await call(`${A}/blog-posts/${id}`, {
+      method: 'PUT',
+      body: body({ slug: `mk-${tag}`, content: [{ type: 'p', text: 'abc' }, { type: 'list', items: [{ text: 'x', marks: [{ type: 'bold', from: 0, to: 9 }] }] }] }),
+    });
+    expect422(bad, 'content.1.items.0.marks.0.to');
+  });
+
   test('aktivasi pertama mengisi published_at dalam update yang sama; tidak dikosongkan lagi; slug terkunci', async () => {
     const c = track('blogPost', await call(`${A}/blog-posts`, { method: 'POST', body: body({ slug: `akt-${tag}` }) }));
     const id = c.json.data.id;

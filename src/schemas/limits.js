@@ -27,7 +27,9 @@ export const LIMITS = Object.freeze({
     listItem: 500, listItemsMax: 30,
     codeBlock: 10000,
     imageAlt: 200, imageCaption: 200,
-    maxContentChars: 80000, // total JSON isi artikel; di bawah BODY_LIMIT default 100kb
+    marksMax: 100, // marks inline per blok p/quote atau per item list
+    linkHref: 2048, // href mark link (https saja)
+    maxContentChars: 80000, // total JSON isi artikel (termasuk marks); di bawah BODY_LIMIT default 100kb
   },
 });
 

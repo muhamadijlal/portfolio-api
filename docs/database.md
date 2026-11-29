@@ -231,7 +231,7 @@ Tidak punya tabel: enum `ProjectType`. Opsi "All" dan label tampilan ("Web App",
 
 | Field mock | Kolom |
 |---|---|
-| `blogContent[slug]` (array blok) | `blog_posts.content` JSONB array. Nama tipe tetap `p`, `h2`, `h3`, `list {items}`, `code {lang, code}`, `quote {text}`, `image {src, alt, caption}` (Q33). Database hanya menjamin "array"; bentuk tiap blok dijaga Zod (BE-4b), tanpa transform saat seed. |
+| `blogContent[slug]` (array blok) | `blog_posts.content` JSONB array. Nama tipe tetap `p`, `h2`, `h3`, `list {items}`, `code {lang, code}`, `quote {text}`, `image {src, alt, caption}` (Q33). Format inline: `p`/`quote` boleh punya `marks` opsional dan item `list` boleh berupa string atau `{text, marks?}`; tanpa perubahan kolom/migrasi (lihat `docs/api.md` 6.6). Database hanya menjamin "array"; bentuk tiap blok dijaga Zod (BE-4b), tanpa transform saat seed. |
 
 ### F. About - `content.js` `about`
 

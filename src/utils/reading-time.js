@@ -6,7 +6,7 @@ export function computeReadingMinutes(blocks) {
   let n = 0;
   for (const b of blocks) {
     if (b.type === 'p' || b.type === 'h2' || b.type === 'h3' || b.type === 'quote') n += words(b.text);
-    else if (b.type === 'list') n += b.items.reduce((sum, item) => sum + words(item), 0);
+    else if (b.type === 'list') n += b.items.reduce((sum, item) => sum + words(typeof item === 'string' ? item : item.text), 0);
   }
   return Math.max(1, Math.ceil(n / WORDS_PER_MINUTE));
 }
