@@ -1,0 +1,211 @@
+/*
+ * Template CV (UX-4). A4, satu kolom, hitam-putih, font Carlito (metrik = Calibri).
+ * Semua angka ukuran adalah perkiraan dari PDF lama; kalibrasi: margin kanan +-2pt dulu,
+ * lalu ukuran font +-0.25pt (lihat docs/design/cv-template.md bagian 10).
+ * Font dimuat dari berkas lokal; prefiks "fonts/" diganti oleh renderCvHtml (opsi fontBaseUrl).
+ * Tidak ada fallback ke font sistem: bila Carlito gagal dimuat, BE-10b harus menggagalkan render.
+ */
+@font-face {
+  font-family: "Carlito";
+  font-style: normal;
+  font-weight: 400;
+  src: url("fonts/Carlito-Regular.ttf") format("truetype");
+}
+@font-face {
+  font-family: "Carlito";
+  font-style: normal;
+  font-weight: 700;
+  src: url("fonts/Carlito-Bold.ttf") format("truetype");
+}
+@font-face {
+  font-family: "Carlito";
+  font-style: italic;
+  font-weight: 400;
+  src: url("fonts/Carlito-Italic.ttf") format("truetype");
+}
+
+/* Margin lewat @page saja; Puppeteer memakai preferCSSPageSize. Urutan: atas kanan bawah kiri. */
+@page {
+  size: A4;
+  margin: 48pt 47pt 28pt 51pt;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  font-family: "Carlito";
+  font-size: 10pt;
+  line-height: 14pt;
+  color: #000;
+  background: #fff;
+  letter-spacing: 0;
+  font-variant-ligatures: none;
+  font-synthesis: none;
+  hyphens: manual;
+  orphans: 2;
+  widows: 2;
+}
+
+body {
+  margin: 0;
+  padding: 0;
+}
+
+h1,
+h2,
+h3,
+p,
+ul {
+  margin: 0;
+  padding: 0;
+  font-size: inherit;
+  font-weight: 400;
+}
+
+a {
+  color: #0563c1;
+  text-decoration: underline;
+}
+
+/* Header */
+.cv-header {
+  text-align: center;
+}
+.cv-name {
+  font-size: 20pt;
+  line-height: 24pt;
+  font-weight: 700;
+}
+.cv-contact {
+  margin-top: 2pt;
+}
+.cv-contact .ci {
+  white-space: nowrap;
+}
+
+/* Section */
+.cv-section {
+  margin-top: 10pt;
+}
+.cv-section > h2 {
+  font-size: 11pt;
+  line-height: 15pt;
+  font-weight: 700;
+  padding-bottom: 2pt;
+  margin-bottom: 4pt;
+  border-bottom: 1pt solid #000;
+  break-after: avoid;
+}
+
+.about {
+  text-align: justify;
+  text-align-last: left;
+}
+
+/* Entri Experience / Training */
+.entry + .entry {
+  margin-top: 5pt;
+}
+.entry-head {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  column-gap: 8pt;
+  break-after: avoid;
+  break-inside: avoid;
+}
+.entry-title {
+  grid-column: 1 / -1;
+  font-weight: 700;
+}
+.entry-org {
+  grid-column: 1;
+  min-width: 0;
+}
+.entry-period {
+  grid-column: 2;
+  white-space: nowrap;
+  text-align: right;
+}
+
+/* Bullet: marker teks asli, teks seluruh baris mulai 24pt (hanging indent) */
+.bullets {
+  list-style: none;
+}
+.bullets > li {
+  position: relative;
+  padding-left: 24pt;
+  margin-top: 1pt;
+  text-align: left;
+  break-inside: avoid;
+}
+.bullets > li.proj {
+  margin-top: 3pt;
+}
+.bullets > li:first-child {
+  margin-top: 0;
+}
+.bullets > li > .m {
+  position: absolute;
+  left: 8pt;
+  top: 0;
+}
+.lead {
+  font-weight: 700;
+}
+
+.sub {
+  margin-top: 4pt;
+  font-weight: 700;
+  break-after: avoid;
+}
+
+/* Education: periode | judul | IPK, lalu skripsi di kolom judul */
+.edu {
+  display: grid;
+  grid-template-columns: 91pt 1fr auto;
+  break-inside: avoid;
+}
+.edu + .edu {
+  margin-top: 5pt;
+}
+.edu-period {
+  grid-column: 1;
+  white-space: nowrap;
+}
+.edu-title {
+  grid-column: 2;
+  min-width: 0;
+}
+.edu-gpa {
+  grid-column: 3;
+  white-space: nowrap;
+  text-align: right;
+  padding-left: 8pt;
+}
+.edu-thesis {
+  grid-column: 2 / -1;
+  font-style: italic;
+}
+
+/* Skill: label | nilai */
+.skill-group {
+  display: grid;
+  grid-template-columns: 69pt 1fr;
+  break-inside: avoid;
+}
+.skill-group + .skill-group {
+  margin-top: 2pt;
+}
+.skill-label {
+  grid-column: 1;
+  font-weight: 700;
+}
+.skill-rows {
+  grid-column: 2;
+  min-width: 0;
+}
+.row-label {
+  font-weight: 400;
+}
