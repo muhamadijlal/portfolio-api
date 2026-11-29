@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { createCrudController, createSiteController, metaController } from '../controllers/admin.controller.js';
 import { adminGuard } from '../middlewares/auth.middleware.js';
+import { createAdminQuickRoutes } from './admin-quick.routes.js';
 import {
   blogCategorySchema, blogPostCreateSchema, blogPostQuerySchema, blogPostUpdateSchema,
 } from '../schemas/blog.schema.js';
@@ -33,6 +34,7 @@ export function createAdminRoutes(s) {
   const crud = (service, createSchema, updateSchema, querySchema) =>
     crudRouter(createCrudController({ service, createSchema, updateSchema, querySchema }));
 
+  r.use(createAdminQuickRoutes(s.quick)); // BE-5: order + toggle, sebelum CRUD
   mount('/meta', Router().get('/', metaController.get));
   mount('/projects', crud(s.projects, projectCreateSchema, projectUpdateSchema));
   mount('/tech-stack', crud(s.techStack, techStackCreateSchema, techStackUpdateSchema));

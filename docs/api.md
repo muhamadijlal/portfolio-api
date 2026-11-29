@@ -207,3 +207,50 @@ CRUD. Create `{ key, label, href, isActive }`: `key` hanya `linkedin|github|emai
 ### Catatan implementasi (BE-4)
 
 Lapisan: `routes/admin.routes.js` (guard per prefix) -> `controllers/admin.controller.js` -> `services/admin-{crud,content,blog}.service.js` -> `repositories/admin*.repository.js`; schema di `src/schemas/*.schema.js`, batas/allowlist di `src/schemas/limits.js`, kunci logo di `src/constants/tech-logos.js` (salinan daftar kunci `techLogos.js` frontend; dites sama). Tes: `tests/admin.schemas.test.js` (tanpa DB) dan `tests/admin.db.test.js` (portfolio_dev; data tes dibuat lewat API dan dihapus; tautan sosial dan pengaturan situs dites dengan repo palsu agar data seed tidak berubah).
+
+### Urut-ulang & toggle (BE-5)
+
+Semua route di bawah memakai guard admin (401 tanpa login, 403 tanpa header CSRF/bukan `ADMIN`). Respons sukses memakai format standar.
+
+#### Urut-ulang batch: `PUT /api/admin/<entitas>/order`
+
+Entitas: `projects`, `tech-stack`, `journey`, `principles`, `social-links`. Body = daftar `ids` berurutan (posisi 1..n disimpan dalam **satu transaksi**; gagal di mana pun -> tidak ada perubahan). Respons `200`: `{ lens, ids }` (`lens` = `null` bila tidak ada lensa).
+
+| Entitas | Body | Himpunan `ids` harus = semua baris | Kolom yang ditulis |
+|---|---|---|---|
+| `projects` | `{ "lens": "site", "ids": [..] }` | `show_in_site = true` (aktif **dan** draf) | `sort_order` |
+| `projects` | `{ "lens": "cv", "cvSection": "JMTO\|PERSONAL\|EARLIER", "ids": [..] }` | `show_in_cv = true` dan `cv_section` itu | `cv_sort_order` (posisi dalam bagian) |
+| `tech-stack` | `{ "lens": "site", "ids": [..] }` | `show_in_site = true` | `sort_order` |
+| `tech-stack` | `{ "lens": "cv", "cvGroup": "BACKEND\|FRONTEND\|DATABASE\|TOOLS", "ids": [..] }` | `show_in_cv = true` dan `cv_group` itu | `cv_sort_order` |
+| `journey`, `principles`, `social-links` | `{ "ids": [..] }` (tanpa `lens`) | semua baris | `sort_order` |
+
+Aturan: `ids` bilangan bulat positif, 1-500, **tanpa duplikat**; schema `.strict()` (field asing, termasuk `lens`/`cvSection` pada entitas tanpa lensa -> 422). Baris di luar lensa/kelompok tidak disentuh.
+
+- Duplikat -> **422** `details["ids.<i>"]` ("Id N muncul lebih dari sekali"); `lens` tidak valid -> 422 `details.lens`; `cvSection`/`cvGroup` hilang atau tidak dikenal pada lensa `cv` -> 422 pada field itu.
+- Id yang tidak ada **pada lensa/kelompok itu** (tidak ada sama sekali, atau baris di luar lensa/kelompok) -> **422** `details["ids.<i>"]`.
+- Himpunan kurang (ada baris lensa/kelompok yang tidak disertakan, mis. daftar klien usang) -> **409** `CONFLICT`, `details.ids = ["Id belum disertakan: 5, 9"]`. Klien: muat ulang daftar lalu kirim ulang. Tidak pernah ada hasil setengah-urut.
+- Mengirim urutan yang sama dengan urutan sekarang aman (idempoten).
+- Route `order` terdaftar sebelum `/:id`; `order` bukan id.
+
+#### Toggle ringan: `PATCH /api/admin/<entitas>/:id`
+
+Body parsial, **hanya** field toggle, minimal satu (kosong -> 422 `details._`); field lain -> 422 "Field tidak dikenal". Respons `200`: DTO lengkap entitas yang sama seperti `GET /:id` (untuk blog termasuk `content`). Id tidak ada -> 404.
+
+| Entitas | Field |
+|---|---|
+| `projects` | `isActive`, `isFeatured`, `showInCv` |
+| `tech-stack` | `isActive`, `showInCv` |
+| `journey` | `isActive`, `showInCv` |
+| `principles`, `social-links`, `blog-posts` | `isActive` |
+
+Aturan yang sama dengan CHECK/validasi BE-4, dievaluasi pada status **setelah** patch terhadap baris tersimpan (422 per field):
+
+- `projects`: `showInSite || showInCv` (error di `showInCv`); `isFeatured` hanya bila `showInSite` (error `isFeatured`); `showInCv: true` butuh `cvSection` dan `cvTitle` terisi (error per field; isi dulu lewat `PUT`).
+- `tech-stack`: `showInSite || showInCv`; `showInCv: true` butuh `cvGroup` dan `cvRowText`.
+- `blog-posts`: `isActive: true` butuh >= 1 blok (`details.content`); `published_at` diisi otomatis saat pertama kali aktif, tidak dikosongkan saat ditarik, dan tidak berubah saat aktif ulang.
+- Slug tetap terkunci selama aktif (toggle tidak mengubah slug; `PUT` dengan slug baru saat aktif tetap 422). Toggle `isActive` tidak mengubah kolom lain.
+- Perubahan langsung terbaca di endpoint publik (aktif/nonaktif, `isFeatured`, urutan) dan data CV (`showInCv`, `cv_sort_order`).
+
+Contoh: `PATCH /api/admin/projects/12` `{ "isActive": true }`; `PUT /api/admin/projects/order` `{ "lens": "cv", "cvSection": "JMTO", "ids": [7, 3, 9] }`.
+
+Catatan implementasi: `routes/admin-quick.routes.js` -> `schemas/quick.schema.js` -> `services/admin-quick.service.js` -> `repositories/admin-quick.repository.js`. Tes: `tests/admin.quick.test.js` (portfolio_dev; urut-ulang yang sukses dites lewat repo yang dibatasi ke baris tes agar baris seed tak berubah).
