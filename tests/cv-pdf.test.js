@@ -90,6 +90,8 @@ describe('GET /api/cv (varian publik)', () => {
     assert.ok(parsed.text.includes('Training & Certification'));
     assert.ok(parsed.text.includes('•'), 'bullet');
     assert.ok(parsed.text.includes(' | '), 'pemisah kontak');
+    assert.ok(parsed.text.includes('github.com/example-user'), 'teks tautan GitHub berupa URL tanpa skema');
+    assert.ok(!parsed.text.includes('https://github.com'), 'teks tautan tanpa skema');
   });
 
   test('metadata: judul "<Nama> – CV"; tanpa telepon di teks, info, XMP, maupun byte mentah', () => {

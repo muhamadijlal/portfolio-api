@@ -43,11 +43,17 @@ describe('cv-data unit (data palsu)', () => {
     assert.equal(formatYearPeriod(d('2018-01-01'), d('2022-12-01')), '2018 – 2022');
   });
 
+  test('label GitHub: tanpa skema dan slash akhir', () => {
+    const cv = assembleCvData(raw({ githubUrl: 'https://github.com/muhamadijlal/' }), 'public');
+    assert.equal(cv.header.github.label, 'github.com/muhamadijlal');
+    assert.equal(cv.header.github.url, 'https://github.com/muhamadijlal/');
+  });
+
   test('urutan, kontrak, dan trim', () => {
     const cv = assembleCvData(raw(), 'public');
     assert.deepEqual(Object.keys(cv), ['variant', 'header', 'summary', 'education', 'experience', 'projectExperience', 'personalProjects', 'earlierProjects', 'certifications', 'skills', 'languages']);
     assert.equal(cv.header.fullName, 'Jane Doe');
-    assert.deepEqual(cv.header.github, { label: 'GitHub', url: 'https://github.com/example' });
+    assert.deepEqual(cv.header.github, { label: 'github.com/example', url: 'https://github.com/example' });
     assert.deepEqual(cv.experience.map((e) => e.title), ['Baru', 'Lama']); // start_date terbaru dulu
     assert.equal(cv.experience[0].period, '04/2024 – Present');
     assert.deepEqual(cv.experience[1].bullets, ['x']);

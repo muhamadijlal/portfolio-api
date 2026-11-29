@@ -65,7 +65,8 @@ export function assembleCvData(raw, variant) {
   const s = raw.settings ?? {};
   const header = { fullName: txt(s.fullName), location: txt(s.cvLocation), email: txt(s.email) };
   const github = raw.githubUrl ? httpsUrl(raw.githubUrl) : null;
-  if (github) header.github = { label: 'GitHub', url: github };
+  // Label = URL tanpa skema dan slash akhir (ATS membaca teks); link tetap ke URL lengkap.
+  if (github) header.github = { label: github.replace(/^https:\/\//, '').replace(/\/+$/, ''), url: github };
   // Telepon hanya varian full; pada public kunci tidak dibuat sama sekali.
   if (variant === 'full' && txt(s.phone)) header.phone = txt(s.phone);
 

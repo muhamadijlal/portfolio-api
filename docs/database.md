@@ -451,7 +451,8 @@ CvData {
     location: string,            // wajib (cv_location)
     phone?: string,              // HANYA ada bila variant = "full"; pada "public" kunci tidak ada
     email: string,               // wajib
-    github?: { label: "GitHub", url: string }   // opsional; section header dilewati bila kosong
+    github?: { label: string, url: string }  // label = url tanpa "https://" dan slash akhir, mis. "github.com/muhamadijlal"
+      // opsional; section header dilewati bila kosong
   },
 
   summary: string,               // wajib; paragraf polos tanpa penanda **tebal**
@@ -505,7 +506,7 @@ Aturan:
 | Aspek | `public` | `full` |
 |---|---|---|
 | `header.phone` | kunci **tidak ada** (bukan `null`, bukan string kosong) | terisi dari `site_settings.phone` |
-| Baris kontak | `location | email | GitHub` | `location | <phone> | email | GitHub` |
+| Baris kontak | `location | email | github.com/<user>` | `location | <phone> | email | github.com/<user>` |
 | Section lain | identik | identik |
 | Akses | publik | hanya admin login (Q23, Q45) |
 | Cache | boleh | `Cache-Control: no-store` |
@@ -524,7 +525,7 @@ Legenda sumber: `J` = `journey`, `P` = `projects`, `T` = `tech_stack`, `S` = `si
 | Lokasi (kota, provinsi) | `header.location` | S: `cv_location` | Sengaja terpisah dari `LOCATION` situs ("Karawang, Indonesia") (Q24). Beda teks, lihat selisih. |
 | Nomor telepon | `header.phone` | S: `phone` | Admin-only. Tidak ditulis di dokumen ini. |
 | Email | `header.email` | S: `email` (`SITE.EMAIL`) | Dipakai ulang. |
-| Tautan "GitHub" | `header.github.url` | S: social link dengan `id = "github"` | Dipakai ulang. Label tetap "GitHub". LinkedIn ada di situs tetapi **tidak** di PDF; tidak dimasukkan ke kontrak. |
+| Tautan "GitHub" | `header.github.url` | S: social link dengan `id = "github"` | Dipakai ulang. Label = `url` tanpa skema `https://` dan slash akhir (Q56/K-1, mis. `github.com/muhamadijlal`); link tetap ke URL lengkap. LinkedIn ada di situs tetapi **tidak** di PDF; tidak dimasukkan ke kontrak. |
 
 #### 4.2 About Me
 
@@ -680,7 +681,7 @@ Karena CV mengelompokkan dan menulis hierarki ("PHP (Laravel, ...)"), `skills[].
 | Pendidikan (j5) judul | "Informatics Engineering · GPA 3.70" | "Informatic Engineering" + GPA terpisah (ejaan "Informatic") |
 | Pendidikan (j5) institusi | "Universitas Buana Perjuangan Karawang" | "Buana Perjuangan Karawang University" |
 | Pendidikan (j5) periode | "2018 — 2022" | "2018 – 2022" (tanpa bulan) |
-| Lokasi pribadi | "Karawang, Indonesia" | "Karawang, Jawa Barat" (kota dan provinsi) |
+| Lokasi pribadi | "Karawang, Indonesia" | "Karawang, West Java" (Q56) |
 | Ringkasan | `about.text` (orang pertama, penanda `**`) | paragraf profesional berbeda |
 | Gate sync (p3) judul | "Gate-to-Data-Center Sync" | "Gate-to-Data-Center Sync Server (SMT Parkir Sync & Lattol SMT Realtime)" |
 | RAMS (p2) judul | "RAMS — Rest Area Monitoring" | "RAMS – Rest Area Monitoring System" |
@@ -703,7 +704,7 @@ Karena CV mengelompokkan dan menulis hierarki ("PHP (Laravel, ...)"), `skills[].
 | `skills` | Q46 opsi A | Kolom CV di `tech_stack`; baris khusus-CV (4.7). |
 | Filter endpoint publik | Q46 | `show_in_site = true` wajib di semua query publik `projects`/`tech_stack`. |
 | `education[].period` | Q47 | Tahun saja, `YYYY – YYYY`; bulan di kolom tidak tampil. |
-| Teks situs vs CV (tabel D) | Q48, PM-2 | Satu versi: "Informatics Engineering", "Universitas Buana Perjuangan Karawang"; judul sertifikasi mengikuti PDF lama. `cv_location` di DB = "Karawang, Jawa Barat" (sesuai berkas yang disetujui; Q48 menyebut "Karawang, West Java", lihat bagian 11 butir 7). |
+| Teks situs vs CV (tabel D) | Q48, PM-2 | Satu versi: "Informatics Engineering", "Universitas Buana Perjuangan Karawang"; judul sertifikasi mengikuti PDF lama. `cv_location` di DB = "Karawang, West Java" (diputuskan Q56). |
 | Data pribadi CV publik | Q49 | Email, kota/provinsi (`cv_location`), GitHub seperti PDF lama; telepon hanya varian admin. |
 
 Seluruh bagian kontrak stabil dan diimplementasikan.
@@ -756,7 +757,7 @@ Catatan: Prisma 7 memakai `generator client { provider = "prisma-client" }` deng
 4. ~~Q35~~ **Dijawab:** slug terkunci hanya selama aktif.
 5. **Tampilan email di `social_links`**: dibiarkan sebagai `mailto:` (bentuk lama). Tidak ada perubahan data pribadi yang tampil.
 6. ~~Teks lokasi sertifikasi~~ **Dijawab (Q54, PM-2):** "Bekasi".
-7. **Terbuka, minta konfirmasi:** `cv_location`. Q48 menyebut "Karawang, West Java", sedangkan berkas CV yang disetujui dan DB berisi "Karawang, Jawa Barat" (sama dengan PDF lama). Pilih satu bahasa; mengubahnya = edit lewat admin (pengaturan CV), bukan migration.
+7. ~~`cv_location`~~ **Dijawab (Q56):** "Karawang, West Java".
 
 ## 12. Seed non-CV (DB-3a)
 

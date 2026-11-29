@@ -53,6 +53,8 @@ describe('GET /api/cv terhadap data portfolio_dev', { skip }, () => {
     const p = await readPdf(body);
     assert.equal(res.headers.get('x-cv-pages'), String(p.pages));
     assert.ok(p.pages >= 1 && p.pages <= 3, 'jumlah halaman wajar');
+    assert.ok(p.text.includes('github.com/muhamadijlal') && !p.text.includes('https://github.com'), 'teks tautan GitHub');
+    assert.ok(p.text.includes('Karawang, West Java'), 'lokasi header');
     const meta = JSON.stringify(p.info) + p.xmp;
     assert.ok(!p.text.includes(phone) && !digits(p.text).includes(digits(phone)), 'telepon bocor di teks');
     assert.ok(!meta.includes(phone) && !digits(meta).includes(digits(phone)), 'telepon bocor di metadata');

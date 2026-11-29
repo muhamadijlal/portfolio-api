@@ -130,7 +130,7 @@ test("variasi data: tanpa GitHub, tanpa lokasi entri, tanpa GPA/thesis, tanpa bu
   delete cv.education[0].gpa;
   delete cv.education[0].thesis;
   const html = renderCvHtml(cv);
-  assert.ok(!html.includes("GitHub"));
+  assert.ok(!html.includes("github.com"));
   assert.match(html, /<p class="entry-org">Example Corp<\/p>/);
   assert.ok(html.includes("Senior Sample Engineer"), "entri tanpa bullet tetap tampil");
   assert.ok(!html.includes("GPA") && !html.includes("Thesis"));

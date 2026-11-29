@@ -7,7 +7,7 @@ const base = {
     fullName: "Jane Sample Doe",
     location: "Sampletown, Exampleland",
     email: "jane.sample@example.test",
-    github: { label: "GitHub", url: "https://github.com/example-user" },
+    github: { label: "github.com/example-user", url: "https://github.com/example-user" },
   },
   summary:
     "Fullstack web developer with several years of experience building internal dashboards and monitoring systems. " +
