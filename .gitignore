@@ -9,3 +9,5 @@ uploads/*
 seed/cv-data.json
 *.log
 .DS_Store
+# PDF hasil tes/render tidak boleh masuk repo (varian full memuat telepon)
+*.pdf

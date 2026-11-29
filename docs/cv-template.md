@@ -24,7 +24,7 @@ Spesifikasi desain: `portfolio-v2/docs/design/cv-template.md` (UX-4). Kontrak da
 
 ## Penyusun data CV (BE-9)
 
-- `src/services/cv.service.js` — `buildCvData({ variant }, db?)` (async, baca DB) dan `assembleCvData(raw, variant)` (murni, untuk tes). `src/repositories/cv.repository.js` membaca `site_settings`, `journey`, `projects`, `tech_stack`, `social_links` (github) dengan select eksplisit. Bukan endpoint; dipakai BE-10b. Generate saat diminta, tanpa cache.
+- `src/services/cv.service.js` — `buildCvData({ variant }, db?)` (async, baca DB) dan `assembleCvData(raw, variant)` (murni, untuk tes). `src/repositories/cv.repository.js` membaca `site_settings`, `journey`, `projects`, `tech_stack`, `social_links` (github) dengan select eksplisit. Dipakai endpoint `GET /api/cv` (BE-10b, lihat `docs/api.md`). Generate saat diminta, tanpa cache.
 - Filter: `is_active = true` dan `show_in_cv = true`. Urutan: journey `start_date` terbaru (seri: `sort_order`, `id`); proyek per `cv_section` (JMTO/PERSONAL/EARLIER) menurut `cv_sort_order`; skill grup tetap Backend, Frontend, Database, Tools menurut `cv_sort_order`; grup/section kosong dibuang.
 - Periode string jadi: `MM/YYYY – MM/YYYY|Present` (en dash); pendidikan `YYYY – YYYY|Present`. Pendidikan: `major` = `title`, `gpa` dan `thesis` terpisah (awalan "GPA "/"Thesis & Journal:" dari template). Experience/Certification: `organization` = `place`, `location` null menjadi `""`.
 - Proyek: `title` = `cv_title` (fallback `title`), `description` = `cv_description` (null menjadi `""`). Earlier: item string = `cv_title`, atau `"cv_title: cv_description"` bila deskripsi ada; `earlierProjects` tidak dibuat bila kosong; subjudul memakai default template.

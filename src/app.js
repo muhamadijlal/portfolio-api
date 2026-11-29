@@ -17,6 +17,7 @@ export function createApp(env, mountExtra) {
       origin: env.frontendUrl, // hanya satu origin, bukan '*'
       credentials: true,
       methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+      exposedHeaders: ['Content-Disposition', 'X-CV-Pages'],
       allowedHeaders: ['Content-Type', 'X-Requested-With'],
     }),
   );

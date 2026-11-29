@@ -254,3 +254,35 @@ Aturan yang sama dengan CHECK/validasi BE-4, dievaluasi pada status **setelah** 
 Contoh: `PATCH /api/admin/projects/12` `{ "isActive": true }`; `PUT /api/admin/projects/order` `{ "lens": "cv", "cvSection": "JMTO", "ids": [7, 3, 9] }`.
 
 Catatan implementasi: `routes/admin-quick.routes.js` -> `schemas/quick.schema.js` -> `services/admin-quick.service.js` -> `repositories/admin-quick.repository.js`. Tes: `tests/admin.quick.test.js` (portfolio_dev; urut-ulang yang sukses dites lewat repo yang dibatasi ke baris tes agar baris seed tak berubah).
+
+## CV PDF (BE-10b, BE-10c)
+
+`GET /api/cv` dan `GET /api/cv?variant=full` — satu endpoint, dua varian. Di-generate saat diminta dari database (tanpa cache server; mengubah data lalu mengunduh ulang menghasilkan CV baru).
+
+| Varian | Akses | Isi |
+|---|---|---|
+| `public` (default, atau `?variant=public`) | Publik, tanpa login | Tanpa nomor telepon di teks maupun metadata PDF. Admin yang login pun tetap mendapat varian ini bila tidak meminta `full`. |
+| `full` (`?variant=full`) | Hanya admin login (cookie `access_token`, role `ADMIN`) | Dengan nomor telepon |
+
+Query: hanya `variant` (`public` | `full`); nilai lain atau parameter tambahan -> **422** `VALIDATION_ERROR` (`details.variant` / `details.<param>`). Divalidasi sebelum autentikasi. `full` tanpa login/token tidak valid -> **401** `UNAUTHORIZED`; login tetapi bukan `ADMIN` -> **403** `FORBIDDEN`. Tidak butuh header CSRF (GET).
+
+Respons sukses `200` (bukan JSON), kedua varian:
+
+- `Content-Type: application/pdf`, A4, teks bisa diseleksi/diekstrak (ATS-friendly), judul dokumen `"<Nama lengkap> – CV"`.
+- `Content-Disposition: attachment; filename="Muhamad-Haidar-Ijlal-CV.pdf"`
+- `Cache-Control`: `no-store` untuk `full`; `no-cache` untuk `public`.
+- `X-CV-Pages: <n>` jumlah halaman (untuk peringatan > 2 halaman di admin). Header ini dan `Content-Disposition` di-expose ke CORS.
+
+Error (selalu JSON standar, tidak pernah PDF rusak berstatus 200):
+
+| Status | `code` | Keterangan |
+|---|---|---|
+| 409 | `CV_INCOMPLETE` | Field wajib kosong (`details.fields`: `header.fullName`, `header.location`, `header.email`, `summary`, `experience`) |
+| 429 | `RATE_LIMITED` | Lebih dari `CV_RATE_LIMIT_MAX` (10) permintaan per IP per `CV_RATE_LIMIT_WINDOW_MINUTES` (10 menit); `Retry-After` dalam detik |
+| 503 | `CV_BUSY` | Antrean render penuh (`CV_MAX_CONCURRENT_RENDERS` = 2 render aktif, `CV_MAX_QUEUE` = 10 menunggu); `Retry-After: 5` |
+| 504 | `CV_RENDER_TIMEOUT` | Render melebihi `CV_RENDER_TIMEOUT_MS` (20 dtk) |
+| 500 | `CV_RENDER_FAILED` | Chromium/font/template gagal; detail hanya di log server |
+
+Frontend: tombol "Download CV" cukup tautan `<a href="{API}/api/cv" download>`; varian full dari admin memakai `fetch(..., { credentials: 'include' })` lalu blob (cookie lintas origin tidak ikut pada tautan biasa bila SameSite membatasi) dan membaca `X-CV-Pages`.
+
+Catatan implementasi: `routes/cv.routes.js` -> `controllers/cv.controller.js` -> `services/cv.service.js` (data, BE-9) + `services/cv-pdf.service.js` (Puppeteer). Satu browser dipakai ulang (lazy launch; relaunch otomatis bila crash), satu tab per permintaan yang selalu ditutup di `finally`. HTML tidak ditulis ke disk: halaman membuka URL virtual dan semua request dijawab lewat request interception (hanya dokumen dan tiga font Carlito yang dilayani, sisanya diblokir; JavaScript dimatikan). Render gagal bila Carlito tidak termuat (tanpa fallback font). Env opsional: lihat `.env.example` (`PUPPETEER_NO_SANDBOX=true` hanya bila host mewajibkan). Di belakang reverse proxy set `trust proxy` agar rate limit per IP memakai IP klien (BE-11). Tes: `tests/cv-pdf.test.js` (data palsu), `tests/cv-pdf.db.test.js` (portfolio_dev; `cv_summary` diubah sementara lalu dipulihkan), `tests/pdf-helpers.js` (ekstraksi teks via `pdfjs-dist`, dev-dependency).

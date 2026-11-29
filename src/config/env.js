@@ -73,6 +73,18 @@ export function loadEnv(source = process.env) {
 
   const bodyLimit = source.BODY_LIMIT || '100kb';
 
+  // CV (BE-10b/10c): batas render dan rate limit permintaan CV per IP.
+  const intEnv = (name, def, min) => {
+    const n = source[name] ? Number(source[name]) : def;
+    if (!Number.isInteger(n) || n < min) errors.push(`${name} harus bilangan bulat >= ${min}`);
+    return n;
+  };
+  const cvTimeoutMs = intEnv('CV_RENDER_TIMEOUT_MS', 20_000, 1000);
+  const cvMaxConcurrent = intEnv('CV_MAX_CONCURRENT_RENDERS', 2, 1);
+  const cvMaxQueue = intEnv('CV_MAX_QUEUE', 10, 0);
+  const cvRateMax = intEnv('CV_RATE_LIMIT_MAX', 10, 1);
+  const cvRateWindowMinutes = intEnv('CV_RATE_LIMIT_WINDOW_MINUTES', 10, 1);
+
   if (errors.length > 0) {
     throw new Error(`Konfigurasi env tidak valid:\n- ${errors.join('\n- ')}`);
   }
@@ -91,5 +103,13 @@ export function loadEnv(source = process.env) {
       refreshTtlSeconds,
     }),
     loginRateLimit: Object.freeze({ max: loginMax, windowMs: loginWindowMinutes * 60_000 }),
+    cv: Object.freeze({
+      renderTimeoutMs: cvTimeoutMs,
+      maxConcurrent: cvMaxConcurrent,
+      maxQueue: cvMaxQueue,
+      rateLimit: Object.freeze({ max: cvRateMax, windowMs: cvRateWindowMinutes * 60_000 }),
+      // Default aman: sandbox Chromium aktif. Set true HANYA bila VPS/container mewajibkan (mis. root).
+      noSandbox: source.PUPPETEER_NO_SANDBOX === 'true',
+    }),
   });
 }
