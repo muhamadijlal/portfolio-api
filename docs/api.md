@@ -108,3 +108,102 @@ Detail: `project` = `Project` + `{ role, overview, challenge, solution, highligh
 ### Catatan implementasi
 
 Lapisan: `routes/public.routes.js` -> `controllers/public.controller.js` -> `services/{project,blog,content}.service.js` -> `repositories/*.repository.js` (Prisma `select` eksplisit; service memetakan lagi lewat whitelist). Tes: `tests/public.test.js` (HTTP, fixture dari `seed/data`) dan `tests/public.db.test.js` (DB lokal; seed hanya dibaca, data tes di transaksi yang di-rollback).
+
+## Admin: upload gambar (BE-6)
+
+`POST /api/admin/uploads` (admin; cookie + header CSRF seperti `docs/auth.md`). `multipart/form-data`, tepat satu berkas pada field `file`, tanpa field lain.
+
+- Sukses 201: `{ success: true, data: { url: "/uploads/<uuid>.webp" } }`. Simpan `url` apa adanya (path relatif server API) di `image`, `gallery[]`, `coverImage`, blok `image.src`, `PORTRAIT`.
+- Tipe ditentukan dari isi berkas (magic bytes), bukan nama/MIME klien. Diterima: JPG, PNG, WebP. Hasil selalu WebP baru tanpa EXIF, sisi terpanjang maks 2560 px, nama UUID.
+- Gagal: 413 `PAYLOAD_TOO_LARGE` (> 5 MB); 415 `UNSUPPORTED_MEDIA_TYPE` (mis. GIF/PDF); 422 `VALIDATION_ERROR` dengan `details.file` (bukan gambar valid/rusak/piksel berlebihan, tanpa berkas, field salah, lebih dari satu berkas); 401/403 auth/CSRF.
+- Limit ini terpisah dari `BODY_LIMIT` (JSON).
+
+`GET /uploads/<uuid>.webp` (publik, statis): `X-Content-Type-Options: nosniff`, `Cross-Origin-Resource-Policy: cross-origin`, cache 30 hari immutable. Tanpa listing direktori; nama lain -> 404. Frontend memuat dengan `API_ORIGIN + url`.
+
+## Admin: pengaturan CV (BE-8)
+
+`GET /api/admin/cv-settings` dan `PATCH /api/admin/cv-settings` (admin). `Cache-Control: no-store`.
+
+Data (GET dan hasil PATCH): `{ cvSummary: string|null, cvLocation: string|null, cvLanguages: string[], phone: string|null }`. Kolom yang belum diisi: `null` / `[]`. `phone` hanya ada di endpoint ini; tidak pernah di respons publik.
+
+PATCH `.strict()`, parsial (minimal satu field; field tak dikenal -> 422 per field):
+
+| Field | Aturan |
+|---|---|
+| `cvSummary` | string trim 1-1200, satu paragraf (tanpa newline/karakter kontrol), atau `null` untuk mengosongkan |
+| `cvLocation` | string trim 1-120 atau `null` |
+| `cvLanguages` | array maks 10 item, tiap item trim 1-40, tanpa duplikat (tak peka huruf besar/kecil); urutan dipertahankan; `[]` mengosongkan |
+| `phone` | trim, 7-20 karakter, hanya angka/spasi/`+`/`-`/`.`/tanda kurung, minimal 7 digit, atau `null` |
+
+Error: 401/403, 404 (baris `site_settings` tidak ada), 422 `details.<field>` (untuk item array: `cvLanguages.0`; PATCH kosong: `_`).
+
+## Admin: CRUD konten situs (BE-4, BE-4b, BE-4c)
+
+Semua route di bawah `/api/admin` memakai `adminGuard` (login admin + CSRF, lihat `docs/auth.md`): tanpa login 401, tanpa header CSRF 403. Sukses `{ success: true, data }`; buat -> **201**, lainnya 200; hapus -> 200 `data: null`. Validasi Zod `.strict()` di server adalah sumber kebenaran: field tak dikenal -> 422 `details.<field> = ["Field tidak dikenal"]`; teks di-trim, diberi batas panjang, dan karakter kontrol (termasuk NUL) ditolak. Gagal validasi -> 422 `details` per field (path bersarang `links.0.href`, `content.3.alt`, `roles.1`); error tingkat objek di key `_`. Id path param bukan bilangan bulat positif / tidak ada -> 404. Body maks `BODY_LIMIT` (default 100kb) -> 413.
+
+Batas, allowlist, dan enum (satu sumber dengan schema) diekspos: **`GET /api/admin/meta`** -> `{ limits, codeLanguages: [{value,label}], techLogos: [kunci], enums: { projectTypes, tones, sizes, journeyKinds, cvSections, cvGroups, socialKeys } }`. Frontend memakainya untuk hitung karakter, `<select>` bahasa kode, dan pemilih logo.
+
+### Aturan umum
+
+- **Daftar** (`GET`) tanpa paginasi, urut `sort_order` (kategori: nama; tulisan: terbaru dulu). Baris draf dan baris khusus-CV ikut tampil di admin.
+- **`PUT /:id` = penggantian penuh.** Kirim seluruh isi form; field opsional yang tidak dikirim kembali ke `null`/`[]`/default. `isActive` wajib dikirim pada PUT; pada POST default `false` (draf; tautan sosial default `true`). `id`, `sortOrder`, `cvSortOrder`, `createdAt`, `readingMinutes`, `publishedAt` bukan input (ditolak). Baris baru diletakkan di urutan terakhir; urut-ulang dan toggle massal = BE-5.
+- Teks opsional: `""` atau `null` -> `null`.
+- **Slug**: `^[a-z0-9]+(-[a-z0-9]+)*$`. Terkunci **selama status tersimpan `is_active = true`**: mengubah slug (proyek/tulisan) -> 422 `details.slug`; boleh lagi setelah dinonaktifkan (Q15, Q35). Slug sudah dipakai -> 409 `CONFLICT` dengan `details.slug`.
+- **Gambar** (`image`, `coverImage`, `portrait*`, `image.src`) hanya `/uploads/<uuid>.webp` (hasil `POST /api/admin/uploads`); URL lain -> 422. Ada tidaknya berkas tidak diperiksa.
+- **Tautan** (`links[].href`): `http(s)://` tanpa username/password.
+- Respons memakai `id` bilangan bulat (berbeda dari API publik yang memakai string), `camelCase`, waktu ISO 8601.
+
+### Proyek `/api/admin/projects`
+
+`GET /`, `POST /`, `GET /:id`, `PUT /:id`, `DELETE /:id`.
+
+Body (batas lihat `meta.limits.project`): `title` (wajib), `slug`, `category`, `type` (`webapp|dashboard|integration|personal`), `year` (teks), `summary`, `stack[]` (maks 15 teks), `tone` (default `slate`), `size` (`sm|lg`, default `sm`), `role`, `overview`, `challenge`, `solution`, `highlights[]` (maks 10), `links[{label, href}]` (maks 10), `image`, `isActive`, `isFeatured` (default false), `showInSite` (default true), `showInCv` (default false), `cvSection` (`JMTO|PERSONAL|EARLIER`), `cvTitle`, `cvDescription`.
+
+Aturan lintas-field (422 pada field terkait): `showInSite || showInCv`; bila `showInSite` -> `slug`, `category`, `type`, `year`, `summary` wajib; bila `showInCv` -> `cvSection`, `cvTitle` wajib; `isFeatured` hanya bila `showInSite`. **Baris CV-saja** (Q46): `showInSite: false, showInCv: true` dengan `title`, `cvSection`, `cvTitle` (+ `cvDescription`); tidak tampil di endpoint publik. Respons: semua kolom di atas + `id`, `sortOrder`, `cvSortOrder`, `createdAt`, `updatedAt`.
+
+### Tech stack `/api/admin/tech-stack`
+
+CRUD seperti di atas. Body: `name` (wajib), `logo` (salah satu kunci `meta.techLogos`, atau `null`), `isActive`, `showInSite` (default true), `showInCv` (default false), `cvGroup` (`BACKEND|FRONTEND|DATABASE|TOOLS`), `cvRowLabel`, `cvRowText`. Aturan: `showInSite || showInCv`; `showInSite` -> `logo` wajib; `showInCv` -> `cvGroup` dan `cvRowText` wajib. Baris CV-saja boleh `logo: null`.
+
+### Journey `/api/admin/journey`
+
+CRUD. Body: `kind` (`Work|Certification|Education`), `title`, `place`, `location`, `startDate`, `endDate`, `gpa` (teks), `thesis`, `cvDetails[]` (maks 8 poin), `isActive`, `showInCv`. **Periode**: `startDate`/`endDate` berformat **`"YYYY-MM"`** (tahun 1970-2199; `"YYYY-MM-DD"` ditolak), disimpan sebagai tanggal 1; `endDate: null` = Present; `endDate >= startDate` (422 `details.endDate`). Respons memakai format `"YYYY-MM"` yang sama (round-trip ke form). Education tahun saja: frontend mengirim `YYYY-01` (mulai) dan `YYYY-12` (selesai).
+
+### Prinsip `/api/admin/principles`
+
+CRUD. Body: `title`, `body`, `isActive`. Nomor "01.." diturunkan dari urutan (bukan field).
+
+### Kategori blog `/api/admin/blog-categories` (BE-4c)
+
+CRUD. Body `{ name, slug }` (PUT sama). Respons `{ id, name, slug, postCount, createdAt }`, urut nama. Nama atau slug sudah ada -> 409 dengan `details.name`/`details.slug`. **Hapus kategori yang masih dipakai tulisan -> 409** `CONFLICT` ("Kategori masih dipakai N tulisan; pindahkan tulisannya dulu", `details._`).
+
+### Tulisan blog `/api/admin/blog-posts` (BE-4, BE-4b)
+
+CRUD. `GET /` tanpa `content`, opsional `?categoryId=N` (query lain -> 422). Body: `slug`, `title`, `excerpt`, `categoryId` (harus ada, 422 bila tidak), `tone`, `coverImage`, `content` (array blok), `isActive`. Respons: `{ id, slug, title, excerpt, categoryId, category: {id,name}, tone, coverImage, content (hanya di GET /:id, POST, PUT), readingMinutes, isActive, publishedAt, createdAt, updatedAt }`.
+
+- **`published_at`** diisi server saat pertama kali tulisan aktif (di request yang sama; juga bila dibuat langsung aktif), tidak pernah dikosongkan lagi (menarik jadi draf tidak menghapusnya; aktif ulang memakai tanggal pertama). Tulisan aktif wajib punya minimal 1 blok (422 `details.content`).
+- **`readingMinutes`** dihitung server tiap simpan (Q36): kata dari `p`, `h2`, `h3`, `list` (semua item), `quote`; `code`, `alt`, dan `caption` tidak dihitung; `ceil(kata / 200)`, minimal 1.
+- **Blok** (`content[i]`, discriminated union pada `type`; blok/tipe tak dikenal dan field asing ditolak; error berjalur `content.<i>.<field>`, mis. `content.3.alt`, `content.2.items.0`, `content.1.type`; batas jumlah/ukuran di `content`):
+
+| `type` | Field | Aturan (batas di `meta.limits.blog`) |
+|---|---|---|
+| `p` | `text` | trim, 1-4000, boleh `` `kode inline` `` |
+| `h2`, `h3` | `text` | trim, satu baris, 1-150 |
+| `list` | `items[]` | 1-30 item, tiap item trim satu baris 1-500 |
+| `code` | `lang`, `code` | `lang` dari allowlist `meta.codeLanguages`: `text, bash, js, jsx, json, http, nginx, sql, yaml, html, css`; `code` 1-10000 karakter, **teks apa adanya** (tidak di-trim, tidak di-sanitasi, tidak pernah diproses sebagai HTML) |
+| `quote` | `text` | trim, 1-1000 |
+| `image` | `src`, `alt`, `caption?` | `src` hanya `/uploads/<uuid>.webp`; `alt` wajib 1-200 (A17); `caption` opsional <= 200 (kosong dibuang) |
+
+  Maks 100 blok per artikel dan total isi <= 80.000 karakter JSON (di bawah `BODY_LIMIT`). Blok mock (`seed/data/blogContent.js`) lolos tanpa transform (dites).
+
+### Tautan sosial `/api/admin/social-links`
+
+CRUD. Create `{ key, label, href, isActive }`: `key` hanya `linkedin|github|email`, unik (409). `key` `email` -> `href` harus `mailto:alamat@email`; lainnya `http(s)://`. Update `{ label, href, isActive }` (`key` tidak bisa diubah; mengirimnya -> 422). Urutan sementara = urutan dibuat (urut-ulang batch di BE-5).
+
+### Pengaturan situs umum `/api/admin/site-settings`
+
+`GET /` -> `{ brand, fullName, role, roles[], location, email, heroBio, aboutText, portrait, portraitLight, updatedAt }` (tanpa `phone` dan `cv_*`; itu di `/api/admin/cv-settings`). **`PATCH /`** parsial: kirim hanya field yang disimpan (minimal satu, kosong -> 422 `details._`), mis. bagian Identitas = `brand, fullName, role, roles, location, email`; Bio hero = `heroBio`; About = `aboutText`. `roles` 1-6 item satu baris; `email` format email; `aboutText` penanda `**` harus berpasangan (422); `portrait`/`portraitLight` hanya `/uploads/<uuid>.webp` dan tidak bisa dikosongkan. `phone`, `cv_*` -> 422 "Field tidak dikenal".
+
+### Catatan implementasi (BE-4)
+
+Lapisan: `routes/admin.routes.js` (guard per prefix) -> `controllers/admin.controller.js` -> `services/admin-{crud,content,blog}.service.js` -> `repositories/admin*.repository.js`; schema di `src/schemas/*.schema.js`, batas/allowlist di `src/schemas/limits.js`, kunci logo di `src/constants/tech-logos.js` (salinan daftar kunci `techLogos.js` frontend; dites sama). Tes: `tests/admin.schemas.test.js` (tanpa DB) dan `tests/admin.db.test.js` (portfolio_dev; data tes dibuat lewat API dan dihapus; tautan sosial dan pengaturan situs dites dengan repo palsu agar data seed tidak berubah).
