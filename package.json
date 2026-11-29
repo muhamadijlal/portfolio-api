@@ -17,7 +17,7 @@
     "db:seed:cv": "node --env-file-if-exists=.env scripts/assert-local-db.js && node --env-file-if-exists=.env prisma/seed-cv.js",
     "verify:parity": "node --env-file-if-exists=.env scripts/assert-local-db.js && node --env-file-if-exists=.env scripts/verify-parity.js",
     "admin:reset-password": "node --env-file-if-exists=.env scripts/reset-admin-password.js",
-    "test": "node --env-file-if-exists=.env --test"
+    "test": "node --env-file-if-exists=.env --test --test-concurrency=1"
   },
   "dependencies": {
     "@prisma/adapter-pg": "^7.10.1",

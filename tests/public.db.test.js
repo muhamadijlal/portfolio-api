@@ -47,7 +47,12 @@ describe('seed di DB (hanya baca) setara mock', { skip }, () => {
     const d = await content.getJourney();
     assert.deepEqual(
       d.map(frontendJourney),
-      journey.map((j) => (j.kind === 'Education' ? { ...j, period: j.period.replace('—', '–') } : j)),
+      journey.map((j) => {
+        if (j.kind === 'Education') return { ...j, period: j.period.replace('—', '–') };
+        // PM-2 (Q55): judul sertifikasi memakai versi PDF untuk situs dan CV.
+        if (j.kind === 'Certification') return { ...j, title: 'Junior Web Developer Training and Certification' };
+        return j;
+      }),
     );
   });
   test('site settings: tanpa phone/cv, SOCIALS = mock', async () => {
