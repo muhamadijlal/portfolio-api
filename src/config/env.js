@@ -1,5 +1,13 @@
 // Konfigurasi dari environment. Variabel wajib divalidasi saat start (fail fast).
-// JWT_* divalidasi oleh BE-2 (auth), bukan di sini.
+
+const MIN_SECRET_LENGTH = 32;
+
+// "15m" | "7d" | "30s" | "2h" -> detik; null bila format salah.
+function parseDuration(value) {
+  const m = /^(\d+)([smhd])$/.exec(value);
+  if (!m || Number(m[1]) < 1) return null;
+  return Number(m[1]) * { s: 1, m: 60, h: 3600, d: 86400 }[m[2]];
+}
 
 export function loadEnv(source = process.env) {
   const errors = [];
@@ -30,6 +38,39 @@ export function loadEnv(source = process.env) {
     }
   }
 
+  // JWT (BE-2): secret min 32 karakter, berbeda satu sama lain, bukan placeholder.
+  const accessSecret = source.JWT_ACCESS_SECRET ?? '';
+  const refreshSecret = source.JWT_REFRESH_SECRET ?? '';
+  for (const [name, value] of [
+    ['JWT_ACCESS_SECRET', accessSecret],
+    ['JWT_REFRESH_SECRET', refreshSecret],
+  ]) {
+    if (value.length < MIN_SECRET_LENGTH) {
+      errors.push(`${name} wajib diisi, minimal ${MIN_SECRET_LENGTH} karakter (mis. openssl rand -hex 48)`);
+    } else if (/^change-?me/i.test(value)) {
+      errors.push(`${name} masih placeholder`);
+    }
+  }
+  if (accessSecret && accessSecret === refreshSecret) {
+    errors.push('JWT_ACCESS_SECRET dan JWT_REFRESH_SECRET harus berbeda');
+  }
+  const accessExpiresIn = source.JWT_ACCESS_EXPIRES_IN || '15m';
+  const refreshExpiresIn = source.JWT_REFRESH_EXPIRES_IN || '7d';
+  const accessTtlSeconds = parseDuration(accessExpiresIn);
+  const refreshTtlSeconds = parseDuration(refreshExpiresIn);
+  if (accessTtlSeconds === null) errors.push('JWT_ACCESS_EXPIRES_IN tidak valid (contoh 15m, 7d)');
+  if (refreshTtlSeconds === null) errors.push('JWT_REFRESH_EXPIRES_IN tidak valid (contoh 15m, 7d)');
+
+  // Rate limit login (opsional): maks percobaan gagal per IP per jendela waktu.
+  const loginMax = source.LOGIN_RATE_LIMIT_MAX ? Number(source.LOGIN_RATE_LIMIT_MAX) : 10;
+  const loginWindowMinutes = source.LOGIN_RATE_LIMIT_WINDOW_MINUTES
+    ? Number(source.LOGIN_RATE_LIMIT_WINDOW_MINUTES)
+    : 15;
+  if (!Number.isInteger(loginMax) || loginMax < 1) errors.push('LOGIN_RATE_LIMIT_MAX harus bilangan bulat >= 1');
+  if (!Number.isInteger(loginWindowMinutes) || loginWindowMinutes < 1) {
+    errors.push('LOGIN_RATE_LIMIT_WINDOW_MINUTES harus bilangan bulat >= 1');
+  }
+
   const bodyLimit = source.BODY_LIMIT || '100kb';
 
   if (errors.length > 0) {
@@ -43,5 +84,12 @@ export function loadEnv(source = process.env) {
     databaseUrl: source.DATABASE_URL,
     frontendUrl,
     bodyLimit,
+    jwt: Object.freeze({
+      accessSecret,
+      refreshSecret,
+      accessTtlSeconds,
+      refreshTtlSeconds,
+    }),
+    loginRateLimit: Object.freeze({ max: loginMax, windowMs: loginWindowMinutes * 60_000 }),
   });
 }

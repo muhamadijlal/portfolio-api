@@ -9,6 +9,7 @@ import { routes } from './routes/index.js';
 export function createApp(env, mountExtra) {
   const app = express();
   app.disable('x-powered-by');
+  app.locals.env = env; // dipakai middleware/controller (mis. auth)
 
   app.use(helmet());
   app.use(

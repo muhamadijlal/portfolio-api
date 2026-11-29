@@ -8,6 +8,9 @@ export function testEnv(extra = {}) {
     NODE_ENV: 'test',
     DATABASE_URL: 'postgresql://u:p@localhost:5432/x',
     FRONTEND_URL: FRONTEND,
+    // Secret khusus tes (bukan dari .env).
+    JWT_ACCESS_SECRET: 'test-access-secret-0123456789abcdef-0123456789',
+    JWT_REFRESH_SECRET: 'test-refresh-secret-fedcba9876543210-9876543210',
     ...extra,
   });
 }
