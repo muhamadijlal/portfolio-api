@@ -714,3 +714,30 @@ Untuk disalin ke bagian "Keputusan otomatis" di `portfolio-v2/docs/plan/`.
 4. ~~Q35~~ **Dijawab:** slug terkunci hanya selama aktif.
 5. **Tampilan email di `social_links`**: dibiarkan sebagai `mailto:` (bentuk lama). Tidak ada perubahan data pribadi yang tampil.
 6. **Teks lokasi sertifikasi.** Satu kolom `location` dipakai situs dan CV. Pilihan: (a) "Bekasi, West Java" (situs jadi "BPPTIK Kominfo · Bekasi, West Java"), atau (b) "Bekasi" (situs sama dengan mock, CV kehilangan "West Java"). Usulan: (a).
+
+## 12. Seed non-CV (DB-3a)
+
+Perintah: `npm run db:seed` (dibungkus `scripts/assert-local-db.js`; hanya localhost/`portfolio_dev`). Berkas: `prisma/seed.js`, snapshot di `seed/data/` (salinan `portfolio-v2/src/data/*.js` dan `src/constants/site.js`, Q39).
+
+**Hasil (portfolio_dev):** 1 user ADMIN, 1 `site_settings`, 3 `social_links`, 14 proyek (semua dengan detail; 1 draf), 15 `tech_stack`, 5 `journey`, 4 `principles`, 3 `blog_categories`, 4 `blog_posts` (37 blok, semua draf), 2 potret WebP di `uploads/`.
+
+**Idempotensi:** seed hanya menambah baris yang belum ada (kunci alami: email, `id=1`, `social_links.key`, `projects.slug`, `blog_posts.slug`, `blog_categories.name`, `tech_stack.name`, `journey (kind,title,place,start_date)`, `principles.title`) dan tidak pernah menimpa. Edit admin dan kolom CV (DB-3c) aman dari seed ulang. Untuk data awal bersih: `npm run db:reset` lalu `npm run db:seed`.
+
+**Pemetaan khusus seed:**
+- Periode mock "MM/YYYY" menjadi tanggal 1 bulan itu; "Present" menjadi `end_date` null; pendidikan "2018 — 2022" menjadi 2018-01-01 dan 2022-12-01 (Q47, Q54).
+- Pendidikan: judul mock dipecah menjadi `title` "Informatics Engineering" + `gpa` "3.70". Sertifikasi: `place` "BPPTIK Kominfo", `location` "Bekasi" (Q52, Q54).
+- `journey.show_in_cv = true` untuk kelima entri. `projects.show_in_cv = false` untuk semua, `tech_stack.show_in_cv = false`: CHECK `chk_projects_*` mewajibkan `cv_section` dan `cv_title` bila true, sedangkan kolom CV baru diisi DB-3c (bersama penetapan 7 proyek 1:1: p1, p2, p3, p4, p5, p11, p12).
+- Kolom khusus-CV dibiarkan kosong (`phone`, `cv_*`, `cv_details`, `thesis`, `journey.location` selain sertifikasi); baris khusus-CV belum ada.
+- Blog: semua publishedAt mock "[date]" dan judul TODO, jadi `is_active = false`, `published_at` null; tanggal ISO akan membuat tulisan aktif dengan `published_at` dari tanggal itu. `reading_minutes` memakai angka mock. Blok konten disalin apa adanya.
+- Proyek `travoypark` (tahun "TODO cek") di-seed `is_active = false`.
+- `hero_bio` diambil dari teks yang hardcoded di `HeroSection.jsx` (Q4).
+- Potret: `portrait.jpg` dan `portrait-light.jpg` diproses sharp (rotate EXIF, WebP q82, tanpa metadata) menjadi `uploads/<uuid>.webp`; kolom menyimpan `/uploads/<uuid>.webp`. Gambar proyek/blog tidak ada di `public/images/projects|blog`, jadi `image` null (placeholder).
+- Admin: `ADMIN_EMAIL`/`ADMIN_PASSWORD` dari `.env`, bcrypt (bcryptjs, cost 12). Seed menolak password lemah/placeholder dan email yang sama dengan email publik situs. Tidak ada kredensial di kode maupun log.
+
+**Keputusan otomatis (DB-3a):**
+1. bcryptjs (JS murni) untuk hash admin: paling sederhana, tanpa build native.
+2. Seed insert-if-missing, bukan upsert-overwrite.
+3. Prisma client dari `generated/prisma/client.ts` dengan `@prisma/adapter-pg` (Prisma 7), diimpor langsung oleh Node 24 (type stripping).
+4. URL upload disimpan relatif `/uploads/<uuid>.webp`; BE menentukan basis URL saat serialisasi.
+5. `.env` lokal diisi `admin@localhost.test` dan password acak; hanya ada di `.env` (di-gitignore).
+6. `show_in_cv` proyek false sampai DB-3c karena CHECK (lihat atas).
