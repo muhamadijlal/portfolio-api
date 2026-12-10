@@ -10,7 +10,12 @@ try {
   process.exit(1);
 }
 
-const server = createApp(env).listen(env.port, () => {
+// Express 5: callback listen menerima error (mis. EADDRINUSE) sebagai argumen; jangan dianggap sukses.
+const server = createApp(env).listen(env.port, (err) => {
+  if (err) {
+    console.error(`Gagal listen di :${env.port}: ${err.code ?? ''} ${err.message}`);
+    process.exit(1);
+  }
   console.log(`portfolio-api listening on :${env.port} (${env.nodeEnv})`);
 });
 
