@@ -11,7 +11,15 @@ export function createApp(env, mountExtra) {
   app.disable('x-powered-by');
   app.locals.env = env; // dipakai middleware/controller (mis. auth)
 
-  app.use(helmet());
+  // Tanpa HTTPS (COOKIE_SECURE=false): matikan HSTS dan upgrade-insecure-requests agar browser tidak memaksa https.
+  app.use(
+    env.cookieSecure
+      ? helmet()
+      : helmet({
+          hsts: false,
+          contentSecurityPolicy: { directives: { 'upgrade-insecure-requests': null } },
+        }),
+  );
   app.use(
     cors({
       origin: env.frontendUrl, // hanya satu origin, bukan '*'

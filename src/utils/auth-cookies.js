@@ -4,7 +4,7 @@ export const REFRESH_COOKIE = 'refresh_token';
 export const REFRESH_PATH = '/api/auth';
 
 function base(env, path) {
-  return { httpOnly: true, secure: env.isProduction, sameSite: 'lax', path };
+  return { httpOnly: true, secure: env.cookieSecure, sameSite: 'lax', path };
 }
 
 export function setAuthCookies(res, env, { accessToken, refreshToken }) {

@@ -92,6 +92,8 @@ export function loadEnv(source = process.env) {
   return Object.freeze({
     nodeEnv,
     isProduction: nodeEnv === 'production',
+    // Cookie auth 'secure' hanya bila HTTPS. Default: ikut production; set COOKIE_SECURE=false bila deploy tanpa HTTPS.
+    cookieSecure: source.COOKIE_SECURE ? source.COOKIE_SECURE === 'true' : nodeEnv === 'production',
     port,
     databaseUrl: source.DATABASE_URL,
     frontendUrl,
